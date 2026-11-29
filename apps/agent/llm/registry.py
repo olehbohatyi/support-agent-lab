@@ -32,6 +32,8 @@ def build_provider(config: AgentConfig, *, retry_policy: RetryPolicy | None = No
 
 
 def completion_config(config: AgentConfig) -> CompletionConfig:
+    if config.provider not in DEFAULT_MODELS:
+        raise UnknownProviderError(f"unknown LLM provider {config.provider!r}")
     return CompletionConfig(
         model=config.model or DEFAULT_MODELS[config.provider],
         system=config.system_prompt,

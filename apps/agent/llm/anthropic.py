@@ -164,7 +164,10 @@ def to_anthropic_messages(messages: list[LLMMessage], *, model: str) -> list[dic
             case Role.USER:
                 out.append({"role": "user", "content": message.content})
             case Role.ASSISTANT:
-                out.append({"role": "assistant", "content": _assistant_content(message)})
+                content = _assistant_content(message)
+                # The API rejects an empty assistant turn (e.g. a refusal with no content).
+                if content:
+                    out.append({"role": "assistant", "content": content})
             case Role.TOOL:
                 result = {
                     "type": "tool_result",
@@ -215,8 +218,8 @@ def to_llm_error(error: anthropic.APIError) -> LLMError:
         )
     if isinstance(error, anthropic.APIStatusError):
         status = error.status_code
-        # 409 is retried by the SDK's own policy too; 5xx covers 500/503/504/529 (overloaded).
-        if status == 409 or status >= 500:
+        # Same set the SDK itself retries: 408, 409 and 5xx (500/503/504/529 overloaded).
+        if status in (408, 409) or status >= 500:
             return LLMTransientError(
                 f"anthropic server error {status}", provider=PROVIDER_NAME, status_code=status
             )
