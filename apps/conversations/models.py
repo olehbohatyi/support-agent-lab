@@ -16,6 +16,9 @@ class Conversation(TenantScopedModel):
         Customer, on_delete=models.SET_NULL, null=True, blank=True, related_name="conversations"
     )
     status = models.CharField(max_length=30, choices=Status, default=Status.OPEN)
+    # Filled by the handoff_to_human tool for the human agent who takes over.
+    handoff_reason = models.CharField(max_length=30, blank=True)
+    handoff_summary = models.TextField(blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
