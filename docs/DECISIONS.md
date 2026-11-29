@@ -78,3 +78,9 @@ Anthropic specifics (per the current Claude API guidance):
 **Alternatives.** A client-supplied idempotency key (from the provider's `tool_use` id) would differ per retry of the whole model turn, so it can't dedupe a model that repeats itself. Locking (`select_for_update`) prevents races, but doesn't make a repeat return the first result.
 
 **Consequences.** The database constraint is the guarantee; the lookup only avoids running the handler again. Intentionally repeating an identical write in one conversation (the same address twice) is a no-op. The confirm gate for write tools is B-08: `Tool.writes` marks them.
+
+**Revised after the PR #5 review.** A permanent key replayed too much. Address A, then B, then A again returned the stored first result ("changed"), and the address stayed B. Now a stored result is replayed only when it is the **latest** write of that tool in the conversation: A, A replays; A, B, A runs again. Writes within a conversation are serialized with `select_for_update` on the conversation row, so a concurrent identical call waits and then replays. The key is indexed, not unique. A key per provider `tool_use` id was rejected because a re-run model turn gets new ids and would write twice. Other fixes from the review:
+- strict schemas drop the constraint keywords strict tool use doesn't support (`minimum`, `maxLength`, `pattern`, ...), which pydantic still enforces;
+- a concurrent same-day meter reading becomes a `ToolError` via the existing unique constraint;
+- invoices sort newest first in one query;
+- the handoff reason and summary are stored on the conversation.
