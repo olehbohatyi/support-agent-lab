@@ -63,3 +63,5 @@ Anthropic specifics (per the current Claude API guidance):
 **Alternatives.** LangChain or LiteLLM give multi-provider support for free, but hide the request shape, retries and error classes, and the point here is to show those mechanics. Using the SDK's built-in retries is simpler, but then retry policy and logging live in two places.
 
 **Consequences.** Adding a provider means one class with a request builder, a response converter and an error mapper. `ProviderState` ties replayed history to the provider that produced it; another provider rebuilds assistant turns from the neutral fields. Pricing is a hand-maintained table (`pricing.py`, dated), so cost figures are estimates.
+
+**Follow-up (review of PR #4).** Retries are bounded twice: `max_attempts` and a wall-clock `total_budget_s` (90 s by default; an attempt that could not finish inside it is not started). A rate limit asking for longer than `max_delay_s` is raised at once instead of retried early. 408 joins 409 and 5xx as transient, matching the SDK's own set. An assistant turn with no content (a bare refusal) is not sent back. The test network guard also covers `connect_ex` and DNS lookups.
