@@ -321,3 +321,74 @@ def test_a_tool_is_called_through_the_fake_provider(world: World) -> None:
     assert json.loads(tool_turn.content)["invoices"][0]["amount"] == "84.20"
     assert provider.calls[1].messages[-1] == tool_turn  # the model saw the tool result
     assert "offen" in final.text
+
+
+# --- Review of PR #5 ----------------------------------------------------------------------------
+
+ADDRESS_A = {"contract_number": "A-1-V", "street": "Neue Straße 5", "postal_code": "50667", "city": "Köln"}
+ADDRESS_B = {"contract_number": "A-1-V", "street": "Ring 1", "postal_code": "50668", "city": "Köln"}
+
+
+def test_changing_back_to_an_earlier_address_really_writes_it(world: World) -> None:
+    """A -> B -> A: the third call is a new intent, not a replay of the first."""
+    _run(world, "change_billing_address", **ADDRESS_A)
+    _run(world, "change_billing_address", **ADDRESS_B)
+    back = _run(world, "change_billing_address", **ADDRESS_A)
+
+    assert back.ok and not back.replayed
+    world.contract.refresh_from_db()
+    assert world.contract.billing_address == "Neue Straße 5, 50667 Köln"
+    assert ToolInvocation.objects.count() == 3
+
+
+def test_handoff_stores_reason_and_summary_for_the_human_agent(world: World) -> None:
+    _run(world, "handoff_to_human", reason="complaint", summary="Customer disputes invoice A-1-R twice.")
+
+    world.ctx.conversation.refresh_from_db()
+    assert world.ctx.conversation.handoff_reason == "complaint"
+    assert world.ctx.conversation.handoff_summary == "Customer disputes invoice A-1-R twice."
+
+
+def test_concurrent_same_day_reading_becomes_a_tool_error(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Another conversation stores a reading after our check ran: the DB constraint decides."""
+    MeterReading.objects.create(
+        tenant=world.ctx.tenant, contract=world.contract, value_kwh=100, read_on=TODAY
+    )
+    monkeypatch.setattr("apps.agent.tools.crm_tools._same_day_reading", lambda readings, read_on: None)
+
+    result = _run(world, "submit_meter_reading", contract_number="A-1-V", value_kwh=150, read_on=str(TODAY))
+
+    assert not result.ok and "already recorded" in (result.error or "")
+    assert MeterReading.objects.count() == 1
+
+
+def test_strict_schemas_carry_no_unsupported_constraint_keywords() -> None:
+    unsupported = {"minimum", "maximum", "minLength", "maxLength", "pattern", "multipleOf"}
+
+    def keys(node: object) -> set[str]:
+        if isinstance(node, dict):
+            return set(node) | set().union(*(keys(v) for v in node.values()))
+        if isinstance(node, list):
+            return set().union(*(keys(v) for v in node)) if node else set()
+        return set()
+
+    for spec in default_registry().specs():
+        assert not keys(spec.input_schema) & unsupported, spec.name
+
+
+def test_recent_invoices_are_newest_first(world: World) -> None:
+    Invoice.objects.create(
+        tenant=world.ctx.tenant,
+        contract=world.contract,
+        invoice_number="A-1-OLD",
+        amount="10.00",
+        status=Invoice.Status.PAID,
+        issued_on=TODAY - timedelta(days=60),
+        due_on=TODAY - timedelta(days=45),
+    )
+
+    result = _run(world, "get_invoice_status", invoice_number=None)
+
+    assert [i["invoice_number"] for i in result.data["invoices"]] == ["A-1-R", "A-1-OLD"]  # type: ignore[index]
