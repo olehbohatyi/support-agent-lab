@@ -1,0 +1,198 @@
+"""Tool registry: schemas for the model, validation and safe execution for the agent loop.
+
+The loop never calls a handler directly. ``ToolRegistry.execute`` always returns a
+``ToolResult`` — it never raises — so a bad tool call becomes text the model can react to
+instead of a crashed conversation:
+
+1. unknown tool            -> error result, nothing runs;
+2. arguments fail pydantic -> error result with the field errors, nothing runs;
+3. handler raises ToolError (a business rule) -> error result with that message;
+4. anything else           -> logged, generic error result (internals are not leaked);
+5. write tools are idempotent: same conversation + tool + arguments returns the stored result.
+
+Tools never take a customer id as an argument: they act on ``ToolContext.customer``, the
+customer bound to the conversation. The model cannot point a tool at someone else's data.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import logging
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import Any
+
+from django.db import IntegrityError, transaction
+from pydantic import BaseModel, ConfigDict, ValidationError
+
+from apps.agent.llm.base import ToolCall, ToolSpec
+from apps.agent.models import ToolInvocation
+from apps.conversations.models import Conversation
+from apps.crm_mock.models import Customer
+from apps.tenants.models import Tenant
+
+logger = logging.getLogger(__name__)
+
+
+class ToolArgs(BaseModel):
+    """Base for tool argument models: unknown fields are rejected, not ignored."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+
+class ToolError(Exception):
+    """A business-rule failure the model should see and react to (e.g. "contract not found")."""
+
+
+@dataclass(frozen=True)
+class ToolContext:
+    tenant: Tenant
+    conversation: Conversation
+    customer: Customer | None
+
+    def require_customer(self) -> Customer:
+        if self.customer is None:
+            raise ToolError("The customer is not identified yet. Ask for their customer number first.")
+        return self.customer
+
+
+class ToolResult(BaseModel):
+    ok: bool
+    data: dict[str, Any] | None = None
+    error: str | None = None
+    # True when a write tool returned a stored result instead of running again.
+    replayed: bool = False
+
+    @classmethod
+    def success(cls, data: dict[str, Any]) -> ToolResult:
+        return cls(ok=True, data=data)
+
+    @classmethod
+    def failure(cls, error: str) -> ToolResult:
+        return cls(ok=False, error=error)
+
+    def to_content(self) -> str:
+        """What the model reads in the tool_result block."""
+        payload = self.data if self.ok else {"error": self.error}
+        return json.dumps(payload, ensure_ascii=False, default=str, sort_keys=True)
+
+
+Handler = Callable[[ToolContext, Any], dict[str, Any]]
+
+
+@dataclass(frozen=True)
+class Tool:
+    name: str
+    description: str
+    args_model: type[ToolArgs]
+    handler: Handler
+    # Write tools change data: they are idempotent here and need the confirm gate (B-08).
+    writes: bool = False
+
+    def spec(self) -> ToolSpec:
+        return ToolSpec(
+            name=self.name,
+            description=self.description,
+            input_schema=_strict_schema(self.args_model),
+            strict=True,
+        )
+
+
+def _strict_schema(model: type[BaseModel]) -> dict[str, Any]:
+    """JSON Schema for strict tool use: every property required, no extra properties."""
+    schema = model.model_json_schema()
+    schema["additionalProperties"] = False
+    schema["required"] = sorted(schema.get("properties", {}))
+    return schema
+
+
+def idempotency_key(conversation_id: int, tool_name: str, arguments: dict[str, Any]) -> str:
+    canonical = json.dumps(arguments, sort_keys=True, separators=(",", ":"), default=str)
+    return hashlib.sha256(f"{conversation_id}:{tool_name}:{canonical}".encode()).hexdigest()
+
+
+class ToolRegistry:
+    def __init__(self, tools: list[Tool] | None = None) -> None:
+        self._tools: dict[str, Tool] = {}
+        for tool in tools or []:
+            self.register(tool)
+
+    def register(self, tool: Tool) -> None:
+        if tool.name in self._tools:
+            raise ValueError(f"tool {tool.name!r} is already registered")
+        self._tools[tool.name] = tool
+
+    def get(self, name: str) -> Tool | None:
+        return self._tools.get(name)
+
+    @property
+    def names(self) -> list[str]:
+        return sorted(self._tools)
+
+    def specs(self, enabled: list[str] | None = None) -> list[ToolSpec]:
+        """Tool definitions for the model, in a stable order (stable order keeps prompt caching)."""
+        names = self.names if enabled is None else sorted(n for n in enabled if n in self._tools)
+        return [self._tools[n].spec() for n in names]
+
+    def execute(self, call: ToolCall, ctx: ToolContext) -> ToolResult:
+        tool = self._tools.get(call.name)
+        if tool is None:
+            return ToolResult.failure(f"Unknown tool {call.name!r}.")
+        try:
+            args = tool.args_model.model_validate(call.arguments)
+        except ValidationError as error:
+            return ToolResult.failure(f"Invalid arguments for {call.name}: {_format_errors(error)}")
+        if tool.writes:
+            return self._execute_write(tool, args, ctx)
+        return self._run(tool, args, ctx)
+
+    def _run(self, tool: Tool, args: ToolArgs, ctx: ToolContext) -> ToolResult:
+        try:
+            return ToolResult.success(tool.handler(ctx, args))
+        except ToolError as error:
+            return ToolResult.failure(str(error))
+        except Exception:
+            logger.exception("tool handler failed", extra={"tool": tool.name})
+            return ToolResult.failure(
+                f"{tool.name} failed because of an internal error. Try again or hand off."
+            )
+
+    def _execute_write(self, tool: Tool, args: ToolArgs, ctx: ToolContext) -> ToolResult:
+        arguments = args.model_dump(mode="json")
+        key = idempotency_key(ctx.conversation.pk, tool.name, arguments)
+        invocations = ToolInvocation.objects.for_tenant(ctx.tenant)
+
+        stored = invocations.filter(idempotency_key=key).first()
+        if stored is not None:
+            return ToolResult.model_validate({**stored.result, "replayed": True})
+
+        try:
+            # One transaction: the write and its idempotency record commit together or not at all.
+            with transaction.atomic():
+                result = self._run(tool, args, ctx)
+                if not result.ok:
+                    # A failed call wrote nothing; don't remember it, so a corrected retry can run.
+                    transaction.set_rollback(True)
+                    return result
+                ToolInvocation.objects.create(
+                    tenant=ctx.tenant,
+                    conversation=ctx.conversation,
+                    tool_name=tool.name,
+                    idempotency_key=key,
+                    arguments=arguments,
+                    result=result.model_dump(mode="json", exclude={"replayed"}),
+                )
+                return result
+        except IntegrityError:
+            # A concurrent identical call won the race; its result is the answer.
+            winner = invocations.get(idempotency_key=key)
+            return ToolResult.model_validate({**winner.result, "replayed": True})
+
+
+def _format_errors(error: ValidationError) -> str:
+    parts = []
+    for item in error.errors():
+        where = ".".join(str(p) for p in item["loc"]) or "arguments"
+        parts.append(f"{where}: {item['msg']}")
+    return "; ".join(parts)
