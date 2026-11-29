@@ -65,3 +65,16 @@ Anthropic specifics (per the current Claude API guidance):
 **Consequences.** Adding a provider means one class with a request builder, a response converter and an error mapper. `ProviderState` ties replayed history to the provider that produced it; another provider rebuilds assistant turns from the neutral fields. Pricing is a hand-maintained table (`pricing.py`, dated), so cost figures are estimates.
 
 **Follow-up (review of PR #4).** Retries are bounded twice: `max_attempts` and a wall-clock `total_budget_s` (90 s by default; an attempt that could not finish inside it is not started). A rate limit asking for longer than `max_delay_s` is raised at once instead of retried early. 408 joins 409 and 5xx as transient, matching the SDK's own set. An assistant turn with no content (a bare refusal) is not sent back. The test network guard also covers `connect_ex` and DNS lookups.
+
+## ADR-006: Tools bound to the conversation's customer, idempotent writes in the database (B-04)
+
+**Context.** The model chooses tool arguments, and customer text is untrusted. A retried or repeated call (timeout, loop, the model re-asking) must not write twice.
+
+**Decision.**
+- **No customer id argument.** Tools act on `ToolContext.customer`, the customer bound to the conversation. A contract or invoice that isn't that customer's returns the same "not found" error whether it exists elsewhere or not.
+- **Validation before execution.** Pydantic models with `extra="forbid"` produce a strict JSON schema (every property required, `additionalProperties: false`). `ToolRegistry.execute` validates first and never raises. Unknown tools, invalid arguments, business-rule `ToolError`s and unexpected exceptions all become a `ToolResult` the model can read, and unexpected exceptions are logged without leaking internals.
+- **Idempotent writes.** The key is sha256(conversation id, tool name, canonical JSON of the arguments), stored in `ToolInvocation` with a unique `(tenant, idempotency_key)` constraint. The write and its record commit in one transaction. A repeat returns the stored result (`replayed=True`). A lost race hits the unique constraint and returns the winner's result. Failed calls are not recorded, so a corrected retry runs.
+
+**Alternatives.** A client-supplied idempotency key (from the provider's `tool_use` id) would differ per retry of the whole model turn, so it can't dedupe a model that repeats itself. Locking (`select_for_update`) prevents races, but doesn't make a repeat return the first result.
+
+**Consequences.** The database constraint is the guarantee; the lookup only avoids running the handler again. Intentionally repeating an identical write in one conversation (the same address twice) is a no-op. The confirm gate for write tools is B-08: `Tool.writes` marks them.
