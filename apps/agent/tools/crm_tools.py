@@ -5,6 +5,8 @@ from __future__ import annotations
 from datetime import date, timedelta
 from typing import Any, Literal
 
+from django.db import IntegrityError, transaction
+from django.db.models import QuerySet
 from django.utils import timezone
 from pydantic import Field
 
@@ -18,7 +20,7 @@ MAX_READING_AGE_DAYS = 60
 # --- shared lookups ----------------------------------------------------------------------------
 
 
-def _customer_contracts(ctx: ToolContext):  # type: ignore[no-untyped-def]
+def _customer_contracts(ctx: ToolContext) -> QuerySet[Contract]:
     customer = ctx.require_customer()
     return Contract.objects.for_tenant(ctx.tenant).filter(customer=customer)
 
@@ -75,7 +77,7 @@ def submit_meter_reading(ctx: ToolContext, args: SubmitMeterReadingArgs) -> dict
         raise ToolError(f"Readings older than {MAX_READING_AGE_DAYS} days cannot be submitted here.")
 
     readings = MeterReading.objects.for_tenant(ctx.tenant).filter(contract=contract)
-    same_day = readings.filter(read_on=args.read_on).first()
+    same_day = _same_day_reading(readings, args.read_on)
     if same_day is not None:
         raise ToolError(
             f"A reading of {same_day.value_kwh} kWh is already recorded for {args.read_on}. "
@@ -88,15 +90,25 @@ def submit_meter_reading(ctx: ToolContext, args: SubmitMeterReadingArgs) -> dict
             "Ask the customer to check the number."
         )
 
-    reading = MeterReading.objects.create(
-        tenant=ctx.tenant, contract=contract, value_kwh=args.value_kwh, read_on=args.read_on
-    )
+    try:
+        # Savepoint: a concurrent reading for the same day (another conversation) violates the
+        # unique (tenant, contract, read_on) constraint; report it instead of failing the tool.
+        with transaction.atomic():
+            reading = MeterReading.objects.create(
+                tenant=ctx.tenant, contract=contract, value_kwh=args.value_kwh, read_on=args.read_on
+            )
+    except IntegrityError as error:
+        raise ToolError(f"A reading is already recorded for {args.read_on}.") from error
     return {
         "submitted": True,
         "contract_number": contract.contract_number,
         "value_kwh": reading.value_kwh,
         "read_on": reading.read_on.isoformat(),
     }
+
+
+def _same_day_reading(readings: QuerySet[MeterReading], read_on: date) -> MeterReading | None:
+    return readings.filter(read_on=read_on).first()
 
 
 # --- get_invoice_status ------------------------------------------------------------------------
@@ -112,12 +124,16 @@ class GetInvoiceStatusArgs(ToolArgs):
 def get_invoice_status(ctx: ToolContext, args: GetInvoiceStatusArgs) -> dict[str, Any]:
     customer = ctx.require_customer()
     invoices = (
-        Invoice.objects.for_tenant(ctx.tenant).filter(contract__customer=customer).select_related("contract")
+        Invoice.objects.for_tenant(ctx.tenant)
+        .filter(contract__customer=customer)
+        .select_related("contract")
+        .order_by("-issued_on", "-id")
     )
     if args.invoice_number:
         invoices = invoices.filter(invoice_number=args.invoice_number)
-        if not invoices.exists():
-            raise ToolError(f"No invoice {args.invoice_number} for this customer.")
+    found = list(invoices[:10])  # one query
+    if args.invoice_number and not found:
+        raise ToolError(f"No invoice {args.invoice_number} for this customer.")
     return {
         "invoices": [
             {
@@ -129,7 +145,7 @@ def get_invoice_status(ctx: ToolContext, args: GetInvoiceStatusArgs) -> dict[str
                 "issued_on": inv.issued_on.isoformat(),
                 "due_on": inv.due_on.isoformat(),
             }
-            for inv in invoices[:10]
+            for inv in found
         ]
     }
 
@@ -175,7 +191,10 @@ class HandoffArgs(ToolArgs):
 def handoff_to_human(ctx: ToolContext, args: HandoffArgs) -> dict[str, Any]:
     conversation = ctx.conversation
     conversation.status = Conversation.Status.HANDED_OFF
-    conversation.save(update_fields=["status", "updated_at"])
+    # Stored on the conversation so the human agent sees why and what happened so far.
+    conversation.handoff_reason = args.reason
+    conversation.handoff_summary = args.summary
+    conversation.save(update_fields=["status", "handoff_reason", "handoff_summary", "updated_at"])
     return {"handed_off": True, "reason": args.reason}
 
 

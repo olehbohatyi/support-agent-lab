@@ -12,7 +12,7 @@ class MessageInline(admin.TabularInline):
 
 @admin.register(Conversation)
 class ConversationAdmin(admin.ModelAdmin):
-    list_display = ["id", "tenant", "customer", "status", "created_at"]
+    list_display = ["id", "tenant", "customer", "status", "handoff_reason", "created_at"]
     list_filter = ["tenant", "status"]
     inlines = [MessageInline]
 
