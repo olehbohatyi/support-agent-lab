@@ -36,7 +36,7 @@ from apps.agent.llm.errors import (
 )
 from apps.agent.llm.fake import FakeProvider, FakeScriptExhaustedError, fake_text, fake_tool_call
 from apps.agent.llm.pricing import estimate_cost_usd
-from apps.agent.llm.registry import build_provider, completion_config
+from apps.agent.llm.registry import UnknownProviderError, build_provider, completion_config
 from apps.agent.llm.retry import RetryingProvider, RetryPolicy
 from apps.tenants.models import AgentConfig
 
@@ -143,19 +143,14 @@ def test_retries_stop_after_max_attempts() -> None:
     assert len(sleeps) == 2
 
 
-def test_rate_limit_waits_for_retry_after_but_not_longer_than_max_delay() -> None:
+def test_rate_limit_waits_for_retry_after() -> None:
     provider, sleeps = _retrying(
-        [
-            LLMRateLimitError("429", retry_after_s=3),
-            LLMRateLimitError("429", retry_after_s=60),
-            fake_text("ok"),
-        ],
-        max_delay_s=8.0,
+        [LLMRateLimitError("429", retry_after_s=3), fake_text("ok")], max_delay_s=8.0
     )
 
     provider.complete([LLMMessage.user("hi")], [], CONFIG)
 
-    assert sleeps == [3, 8.0]
+    assert sleeps == [3]  # jitter off: exactly the server's value
 
 
 def test_full_jitter_stays_within_the_backoff_ceiling() -> None:
@@ -390,3 +385,82 @@ def test_cost_estimate_for_known_and_unknown_models() -> None:
 
     assert estimate_cost_usd("claude-opus-5-5", usage) == Decimal("6.000000")  # 4.00 + 0.1 * 20.00
     assert estimate_cost_usd("some-unknown-model", usage) is None
+
+
+# --- Review of PR #4 --------------------------------------------------------------------------
+
+
+def test_dns_lookups_and_connect_ex_are_blocked_too() -> None:
+    with pytest.raises(RuntimeError, match="resolve"):
+        socket.getaddrinfo("api.anthropic.com", 443)
+    with socket.socket() as sock, pytest.raises(RuntimeError, match="external network"):
+        sock.connect_ex(("api.anthropic.com", 443))
+
+
+def test_rate_limit_longer_than_max_delay_is_raised_without_burning_an_attempt() -> None:
+    provider, sleeps = _retrying([LLMRateLimitError("429", retry_after_s=30), fake_text("never")])
+
+    with pytest.raises(LLMRateLimitError):
+        provider.complete([LLMMessage.user("hi")], [], CONFIG)
+    assert sleeps == []
+
+
+def test_retries_stop_when_the_total_time_budget_would_be_exceeded() -> None:
+    now = [0.0]
+
+    class SlowTimeouts:
+        """Each call 'takes' the full timeout, then times out."""
+
+        name = "slow"
+        calls = 0
+
+        def complete(self, *args: Any) -> Any:
+            SlowTimeouts.calls += 1
+            now[0] += 60.0
+            raise LLMTimeoutError("slow")
+
+    sleeps: list[float] = []
+    provider = RetryingProvider(
+        SlowTimeouts(),
+        policy=RetryPolicy(jitter=False, max_attempts=5, total_budget_s=100.0),
+        sleep=sleeps.append,
+        clock=lambda: now[0],
+    )
+
+    # After the first attempt 60 s are gone; 60 + 0.5 + 60 > 100, so no second attempt.
+    with pytest.raises(LLMTimeoutError):
+        provider.complete([LLMMessage.user("hi")], [], CONFIG.model_copy(update={"timeout_s": 60.0}))
+    assert SlowTimeouts.calls == 1
+    assert sleeps == []
+
+
+def test_http_408_is_transient() -> None:
+    mapped = to_llm_error(_status_error(anthropic.APIStatusError, 408))
+
+    assert type(mapped) is LLMTransientError
+
+
+def test_empty_assistant_turn_is_not_sent() -> None:
+    refusal = _message([], "refusal")
+    response = AnthropicProvider(_StubClient(refusal)).complete([LLMMessage.user("?")], [], CONFIG)
+
+    wire = to_anthropic_messages([LLMMessage.user("?"), response.as_message()], model="claude-opus-5-5")
+
+    assert wire == [{"role": "user", "content": "?"}]
+
+
+def test_fake_keeps_an_explicitly_scripted_model() -> None:
+    provider = FakeProvider.scripted([fake_text("hi", model="claude-opus-4-8"), fake_text("default")])
+
+    assert provider.complete([LLMMessage.user("?")], [], CONFIG).model == "claude-opus-4-8"
+    assert provider.complete([LLMMessage.user("?")], [], CONFIG).model == CONFIG.model
+
+
+@pytest.mark.django_db
+def test_unknown_provider_raises_a_clear_error() -> None:
+    config = AgentConfig(provider="carrier-pigeon", system_prompt="p")
+
+    with pytest.raises(UnknownProviderError):
+        completion_config(config)
+    with pytest.raises(UnknownProviderError):
+        build_provider(config)
