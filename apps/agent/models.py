@@ -5,11 +5,11 @@ from apps.tenants.models import TenantScopedModel
 
 
 class ToolInvocation(TenantScopedModel):
-    """One executed write tool call, stored so a retried call returns the same result.
+    """One executed write tool call, stored so a repeated call returns the same result.
 
-    The idempotency key is a hash of (conversation, tool, canonical arguments). If the model
-    repeats the call — after a timeout, a retry, or a loop — the stored result is returned and
-    nothing is written twice.
+    The idempotency key is a hash of (conversation, tool, canonical arguments). The registry
+    replays a stored result only when it is the latest write of that tool in the conversation
+    (see ToolRegistry._execute_write), so the key is indexed, not unique.
     """
 
     conversation = models.ForeignKey(Conversation, on_delete=models.CASCADE, related_name="tool_invocations")
@@ -21,8 +21,10 @@ class ToolInvocation(TenantScopedModel):
 
     class Meta:
         ordering = ["-created_at"]
-        constraints = [
-            models.UniqueConstraint(fields=["tenant", "idempotency_key"], name="uniq_tool_idempotency_key"),
+        indexes = [
+            models.Index(
+                fields=["tenant", "conversation", "tool_name", "-created_at"], name="tool_invocation_latest"
+            ),
         ]
 
     def __str__(self) -> str:
