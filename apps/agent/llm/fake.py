@@ -24,6 +24,7 @@ from apps.agent.llm.base import (
 )
 
 FAKE_PROVIDER_NAME = "fake"
+FAKE_MODEL = "fake-model"
 
 Step = LLMResponse | Exception
 
@@ -62,7 +63,11 @@ class FakeProvider:
         step = self.script.pop(0)
         if isinstance(step, Exception):
             raise step
-        return step.model_copy(update={"model": config.model or step.model})
+        # Helpers default to FAKE_MODEL; a step that names another model (e.g. to simulate
+        # a fallback) keeps it.
+        if step.model == FAKE_MODEL and config.model:
+            return step.model_copy(update={"model": config.model})
+        return step
 
     def _echo(self, messages: list[LLMMessage], config: CompletionConfig) -> LLMResponse:
         last_user = next((m.content for m in reversed(messages) if m.role is Role.USER), "")
@@ -74,7 +79,7 @@ def _usage(text: str) -> Usage:
     return Usage(input_tokens=10, output_tokens=max(1, len(text) // 4))
 
 
-def fake_text(text: str, *, model: str = "fake-model") -> LLMResponse:
+def fake_text(text: str, *, model: str = FAKE_MODEL) -> LLMResponse:
     return LLMResponse(
         text=text,
         stop_reason=StopReason.END_TURN,
@@ -90,7 +95,7 @@ def fake_tool_call(
     *,
     call_id: str | None = None,
     text: str = "",
-    model: str = "fake-model",
+    model: str = FAKE_MODEL,
 ) -> LLMResponse:
     return LLMResponse(
         text=text,
@@ -104,7 +109,7 @@ def fake_tool_call(
     )
 
 
-def fake_refusal(*, category: str | None = None, model: str = "fake-model") -> LLMResponse:
+def fake_refusal(*, category: str | None = None, model: str = FAKE_MODEL) -> LLMResponse:
     return LLMResponse(
         stop_reason=StopReason.REFUSAL,
         refusal_category=category,
