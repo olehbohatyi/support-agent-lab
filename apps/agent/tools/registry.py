@@ -23,7 +23,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
-from django.db import IntegrityError, transaction
+from django.db import transaction
 from pydantic import BaseModel, ConfigDict, ValidationError
 
 from apps.agent.llm.base import ToolCall, ToolSpec
@@ -99,9 +99,36 @@ class Tool:
         )
 
 
+# Keywords strict tool use does not support. Pydantic still enforces them in execute().
+_UNSUPPORTED_STRICT_KEYWORDS = frozenset(
+    {
+        "minimum",
+        "maximum",
+        "exclusiveMinimum",
+        "exclusiveMaximum",
+        "multipleOf",
+        "minLength",
+        "maxLength",
+        "pattern",
+        "minItems",
+        "maxItems",
+        "uniqueItems",
+    }
+)
+
+
+def _strip_unsupported(node: Any) -> Any:
+    if isinstance(node, dict):
+        return {k: _strip_unsupported(v) for k, v in node.items() if k not in _UNSUPPORTED_STRICT_KEYWORDS}
+    if isinstance(node, list):
+        return [_strip_unsupported(v) for v in node]
+    return node
+
+
 def _strict_schema(model: type[BaseModel]) -> dict[str, Any]:
-    """JSON Schema for strict tool use: every property required, no extra properties."""
-    schema = model.model_json_schema()
+    """JSON Schema for strict tool use: every property required, no extra properties,
+    no constraint keywords the API would reject (they stay enforced by pydantic)."""
+    schema = _strip_unsupported(model.model_json_schema())
     schema["additionalProperties"] = False
     schema["required"] = sorted(schema.get("properties", {}))
     return schema
@@ -159,35 +186,43 @@ class ToolRegistry:
             )
 
     def _execute_write(self, tool: Tool, args: ToolArgs, ctx: ToolContext) -> ToolResult:
+        """Run a write tool at most once per *consecutive* identical call.
+
+        A stored result is replayed only if it is the latest write of this tool in the
+        conversation. So A, A replays the first A (a retry or the model repeating itself),
+        while A, B, A runs A again (the customer changed their mind back).
+        """
         arguments = args.model_dump(mode="json")
         key = idempotency_key(ctx.conversation.pk, tool.name, arguments)
-        invocations = ToolInvocation.objects.for_tenant(ctx.tenant)
 
-        stored = invocations.filter(idempotency_key=key).first()
-        if stored is not None:
-            return ToolResult.model_validate({**stored.result, "replayed": True})
+        # One transaction: the write and its idempotency record commit together or not at all.
+        with transaction.atomic():
+            # Serialize writes within a conversation: a concurrent identical call waits here
+            # and then sees the first call's record, instead of writing twice.
+            Conversation.objects.select_for_update().filter(pk=ctx.conversation.pk).exists()
+            latest = (
+                ToolInvocation.objects.for_tenant(ctx.tenant)
+                .filter(conversation=ctx.conversation, tool_name=tool.name)
+                .order_by("-created_at", "-id")
+                .first()
+            )
+            if latest is not None and latest.idempotency_key == key:
+                return ToolResult.model_validate({**latest.result, "replayed": True})
 
-        try:
-            # One transaction: the write and its idempotency record commit together or not at all.
-            with transaction.atomic():
-                result = self._run(tool, args, ctx)
-                if not result.ok:
-                    # A failed call wrote nothing; don't remember it, so a corrected retry can run.
-                    transaction.set_rollback(True)
-                    return result
-                ToolInvocation.objects.create(
-                    tenant=ctx.tenant,
-                    conversation=ctx.conversation,
-                    tool_name=tool.name,
-                    idempotency_key=key,
-                    arguments=arguments,
-                    result=result.model_dump(mode="json", exclude={"replayed"}),
-                )
+            result = self._run(tool, args, ctx)
+            if not result.ok:
+                # A failed call wrote nothing; don't remember it, so a corrected retry can run.
+                transaction.set_rollback(True)
                 return result
-        except IntegrityError:
-            # A concurrent identical call won the race; its result is the answer.
-            winner = invocations.get(idempotency_key=key)
-            return ToolResult.model_validate({**winner.result, "replayed": True})
+            ToolInvocation.objects.create(
+                tenant=ctx.tenant,
+                conversation=ctx.conversation,
+                tool_name=tool.name,
+                idempotency_key=key,
+                arguments=arguments,
+                result=result.model_dump(mode="json", exclude={"replayed"}),
+            )
+            return result
 
 
 def _format_errors(error: ValidationError) -> str:
