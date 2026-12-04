@@ -32,6 +32,7 @@ from apps.agent.llm.base import (
     LLMMessage,
     LLMProvider,
     LLMResponse,
+    Role,
     StopReason,
     ToolCall,
     Usage,
@@ -162,8 +163,14 @@ class AgentLoop:
             # A bug in a tool, the trace or the loop: finish the run and let the caller apologise
             # or hand off, instead of a 500 with a half-written trace.
             logger.exception("agent loop failed", extra={"request_id": run.request_id, "run_id": run.pk})
-            state.tracer.error(f"internal error: {type(error).__name__}")
-            outcome = _Outcome(Stop.ERROR, error=f"internal error: {type(error).__name__}")
+            reason = f"internal error: {type(error).__name__}"
+            self._close_open_tool_calls(state)
+            try:
+                state.tracer.error(reason, error_type=type(error).__name__)
+            except Exception:
+                # The failure may have been the database itself; still try to finish the run.
+                logger.exception("could not trace the error", extra={"run_id": run.pk})
+            outcome = _Outcome(Stop.ERROR, error=reason)
         self._finish(run, state, outcome, latency_ms=self._ms_since(started))
         return AgentResult(run=run, stop_reason=outcome.stop, reply=outcome.reply, messages=state.messages)
 
@@ -183,7 +190,9 @@ class AgentLoop:
             except LLMError as error:
                 # The provider already retried (RetryingProvider); this is final for the run.
                 message = f"{type(error).__name__}: {error}"
-                state.tracer.error(message, latency_ms=self._ms_since(started))
+                state.tracer.error(
+                    message, error_type=type(error).__name__, latency_ms=self._ms_since(started)
+                )
                 return _Outcome(Stop.ERROR, error=message)
             latency_ms = self._ms_since(started)
             state.add(response)
@@ -214,6 +223,9 @@ class AgentLoop:
             for call in response.tool_calls:
                 self._run_tool(call, ctx, state)
 
+            # Read the status from the database: a tool may have saved another Conversation
+            # instance than the one in ctx (e.g. the confirm gate in B-08).
+            ctx.conversation.refresh_from_db(fields=["status", "handoff_reason", "handoff_summary"])
             if ctx.conversation.status == Conversation.Status.HANDED_OFF:
                 return _Outcome(Stop.HANDOFF, reply=response.text)
             if ctx.conversation.status == Conversation.Status.AWAITING_CONFIRMATION:
@@ -236,6 +248,28 @@ class AgentLoop:
             latency_ms=self._ms_since(started),
         )
         state.messages.append(message)
+
+    def _close_open_tool_calls(self, state: _RunState) -> None:
+        """After a crash mid-batch, answer every unanswered tool call with an error result.
+
+        The provider rejects a history where a tool call has no result, so without this the
+        returned history (and the one rebuilt from the trace) could not be sent next turn.
+        """
+        last = next((m for m in reversed(state.messages) if m.role is Role.ASSISTANT), None)
+        if last is None or not last.tool_calls:
+            return
+        answered = {m.tool_call_id for m in state.messages if m.role is Role.TOOL}
+        for call in last.tool_calls:
+            if call.id in answered:
+                continue
+            message = LLMMessage.tool_result(
+                call.id, '{"error": "Internal error, the tool did not run."}', is_error=True
+            )
+            state.messages.append(message)
+            try:
+                state.tracer.tool_result(message, name=call.name, ok=False, replayed=False, latency_ms=0)
+            except Exception:
+                logger.exception("could not trace a closing tool result")
 
     def _hand_off_after_refusal(self, ctx: ToolContext, response: LLMResponse) -> None:
         conversation = ctx.conversation
