@@ -104,9 +104,13 @@ class RunTracer:
             log_extra={"tool": name, "ok": ok, "replayed": replayed},
         )
 
-    def error(self, error: str, *, latency_ms: int = 0) -> AgentStep:
+    def error(self, error: str, *, error_type: str, latency_ms: int = 0) -> AgentStep:
+        # The full text (it may echo provider or request content) goes to the DB; logs get the type.
         return self._write(
-            AgentStep.Kind.ERROR, {"error": error}, latency_ms=latency_ms, log_extra={"error": error}
+            AgentStep.Kind.ERROR,
+            {"error": error, "error_type": error_type},
+            latency_ms=latency_ms,
+            log_extra={"error_type": error_type},
         )
 
 

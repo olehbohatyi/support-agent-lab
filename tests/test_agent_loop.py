@@ -15,6 +15,7 @@ from apps.agent.llm.base import (
     LLMResponse,
     Role,
     StopReason,
+    ToolCall,
     ToolSpec,
     Usage,
 )
@@ -24,7 +25,7 @@ from apps.agent.loop import AgentLoop, RunLimits
 from apps.agent.models import AgentRun, AgentStep, ToolInvocation
 from apps.agent.tools.crm_tools import default_registry
 from apps.agent.tools.registry import Tool, ToolArgs, ToolContext
-from apps.agent.trace import reconstruct_messages
+from apps.agent.trace import RunTracer, reconstruct_messages
 from apps.conversations.models import Conversation
 from apps.crm_mock.models import Contract, Customer
 from apps.tenants.models import AgentConfig, Tenant
@@ -348,3 +349,79 @@ def test_logs_carry_ids_but_no_message_text(ctx: ToolContext, caplog: pytest.Log
     assert all(e["request_id"] == "req-123" for e in events)
     assert events[-1]["event"] == "agent.run.finished"
     assert events[-1]["stop_reason"] == "final_answer"
+
+
+# --- review fixes (PR #6) ----------------------------------------------------------------------
+
+
+def test_a_crash_mid_batch_still_leaves_a_valid_history(
+    ctx: ToolContext, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    registry = default_registry()
+    real_execute = registry.execute
+
+    def execute(call: ToolCall, tool_ctx: ToolContext) -> object:
+        if call.id == "c2":
+            raise RuntimeError("bug in the second tool")
+        return real_execute(call, tool_ctx)
+
+    monkeypatch.setattr(registry, "execute", execute)
+    three_calls = fake_tool_call(*LIST_CONTRACTS, call_id="c1").model_copy(
+        update={
+            "tool_calls": [
+                ToolCall(id="c1", name="get_contract_info", arguments={"contract_number": None}),
+                ToolCall(id="c2", name="get_invoice_status", arguments={"invoice_number": None}),
+                ToolCall(id="c3", name="get_invoice_status", arguments={"invoice_number": None}),
+            ]
+        }
+    )
+    loop = AgentLoop(FakeProvider.scripted([three_calls]), registry, CompletionConfig(model="fake-model"))
+    result = loop.run(ctx, [LLMMessage.user("Alles bitte")])
+
+    assert result.stop_reason == Stop.ERROR
+    results = [m for m in result.messages if m.role is Role.TOOL]
+    assert [m.tool_call_id for m in results] == ["c1", "c2", "c3"]
+    assert [m.is_error for m in results] == [False, True, True]
+    assert reconstruct_messages(result.run) == result.messages
+
+
+def test_the_run_finishes_even_if_tracing_the_error_fails(
+    ctx: ToolContext, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def broken(*args: object, **kwargs: object) -> None:
+        raise RuntimeError("database is gone")
+
+    monkeypatch.setattr(RunTracer, "error", broken)
+    result = _loop(FakeProvider.scripted([RuntimeError("bug")])).run(ctx, [LLMMessage.user("Hallo")])
+
+    assert result.stop_reason == Stop.ERROR
+    assert AgentRun.objects.get().stop_reason == Stop.ERROR
+
+
+def test_provider_error_text_stays_out_of_the_logs(
+    ctx: ToolContext, caplog: pytest.LogCaptureFixture
+) -> None:
+    provider = FakeProvider.scripted([LLMPermanentError("bad request near 'Meine IBAN DE89'")])
+    with caplog.at_level(logging.INFO, logger="apps.agent"):
+        result = _loop(provider).run(ctx, [LLMMessage.user("Hallo")])
+
+    lines = [JsonFormatter().format(r) for r in caplog.records]
+    assert all("DE89" not in line for line in lines)
+    assert any('"error_type": "LLMPermanentError"' in line for line in lines)
+    step = AgentStep.objects.get(run=result.run, kind=AgentStep.Kind.ERROR)
+    assert "DE89" in step.payload["error"]  # the full text is kept for debugging, in the DB
+
+
+def test_status_saved_on_another_instance_is_seen(ctx: ToolContext) -> None:
+    def hand_off_elsewhere(tool_ctx: ToolContext, args: object) -> dict[str, object]:
+        Conversation.objects.filter(pk=tool_ctx.conversation.pk).update(status=Conversation.Status.HANDED_OFF)
+        return {"handed_off": True}
+
+    registry = default_registry()
+    registry.register(Tool("elsewhere", "Hand off via a fresh query.", ToolArgs, hand_off_elsewhere))
+    provider = FakeProvider.scripted([fake_tool_call("elsewhere", {})])
+    result = AgentLoop(provider, registry, CompletionConfig(model="fake-model")).run(
+        ctx, [LLMMessage.user("Hallo")]
+    )
+
+    assert result.stop_reason == Stop.HANDOFF
