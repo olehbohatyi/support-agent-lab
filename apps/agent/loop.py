@@ -1,0 +1,278 @@
+"""The agent loop, written by hand (PRD M4): model call → tools → results back → repeat.
+
+One ``AgentLoop.run`` handles one customer message. It always ends with exactly one stop reason:
+
+- final_answer           the model answered without asking for tools;
+- handoff                the handoff tool ran, or the model refused (a person takes over);
+- awaiting_confirmation  a write tool is waiting for the customer's "yes" (the gate is B-08);
+- max_steps              the model asked for tools ``max_steps`` times in a row;
+- budget_exceeded        the run spent its token budget;
+- error                  the provider failed after retries, cut its output off, or the loop hit a bug.
+
+Limits are checked before every model call, so a model that keeps calling tools cannot run
+forever or spend without bound. The token budget can be overshot by at most one call: the
+cost of a call is only known after it returns.
+
+The runtime knows nothing about HTTP: the API layer (B-06) calls ``run`` and stores the reply.
+"""
+
+from __future__ import annotations
+
+import logging
+import time
+import uuid
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from decimal import Decimal
+
+from django.utils import timezone
+
+from apps.agent.llm.base import (
+    CompletionConfig,
+    LLMMessage,
+    LLMProvider,
+    LLMResponse,
+    StopReason,
+    ToolCall,
+    Usage,
+)
+from apps.agent.llm.errors import LLMError
+from apps.agent.llm.pricing import estimate_cost_usd
+from apps.agent.llm.registry import build_provider, completion_config
+from apps.agent.models import AgentRun
+from apps.agent.tools.crm_tools import default_registry
+from apps.agent.tools.registry import ToolContext, ToolRegistry, ToolResult
+from apps.agent.trace import RunTracer
+from apps.conversations.models import Conversation
+from apps.tenants.models import AgentConfig
+
+logger = logging.getLogger(__name__)
+
+Stop = AgentRun.StopReason
+
+
+@dataclass(frozen=True)
+class RunLimits:
+    max_steps: int = 8  # model calls per run
+    token_budget: int = 20_000  # input + output + cache tokens per run
+
+
+@dataclass
+class AgentResult:
+    run: AgentRun
+    stop_reason: AgentRun.StopReason
+    reply: str
+    # The history to send next time: the input plus everything this run kept. It never ends
+    # with tool calls that have no results, so it is always valid to send to the provider.
+    messages: list[LLMMessage]
+
+
+@dataclass
+class _RunState:
+    tracer: RunTracer
+    messages: list[LLMMessage]
+    usage: Usage = field(default_factory=Usage)
+    llm_calls: int = 0
+    # Priced per reply: a server-side fallback can answer with a different model.
+    cost_usd: Decimal | None = Decimal(0)
+
+    def add(self, response: LLMResponse) -> None:
+        self.llm_calls += 1
+        usage = response.usage
+        cost = estimate_cost_usd(response.model, usage)
+        # One unpriced reply makes the total unknown; a partial sum would look like a real cost.
+        self.cost_usd = None if cost is None or self.cost_usd is None else self.cost_usd + cost
+        self.usage = Usage(
+            input_tokens=self.usage.input_tokens + usage.input_tokens,
+            output_tokens=self.usage.output_tokens + usage.output_tokens,
+            cache_read_input_tokens=self.usage.cache_read_input_tokens + usage.cache_read_input_tokens,
+            cache_creation_input_tokens=(
+                self.usage.cache_creation_input_tokens + usage.cache_creation_input_tokens
+            ),
+        )
+
+
+@dataclass(frozen=True)
+class _Outcome:
+    stop: AgentRun.StopReason
+    reply: str = ""
+    error: str = ""
+
+
+class AgentLoop:
+    def __init__(
+        self,
+        provider: LLMProvider,
+        registry: ToolRegistry,
+        config: CompletionConfig,
+        limits: RunLimits | None = None,
+        *,
+        enabled_tools: list[str] | None = None,
+        agent_config: AgentConfig | None = None,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
+        self.provider = provider
+        self.registry = registry
+        self.config = config
+        self.limits = limits or RunLimits()
+        # None = every registered tool. An empty list = no tools.
+        self.enabled_tools = enabled_tools
+        self.agent_config = agent_config
+        self._clock = clock
+
+    @classmethod
+    def from_agent_config(
+        cls,
+        agent_config: AgentConfig,
+        *,
+        provider: LLMProvider | None = None,
+        registry: ToolRegistry | None = None,
+    ) -> AgentLoop:
+        return cls(
+            provider=provider or build_provider(agent_config),
+            registry=registry or default_registry(),
+            config=completion_config(agent_config),
+            limits=RunLimits(max_steps=agent_config.max_steps, token_budget=agent_config.token_budget),
+            enabled_tools=list(agent_config.enabled_tools),
+            agent_config=agent_config,
+        )
+
+    # --- public ------------------------------------------------------------------------------
+
+    def run(
+        self, ctx: ToolContext, history: list[LLMMessage], *, request_id: str | None = None
+    ) -> AgentResult:
+        run = AgentRun.objects.create(
+            tenant=ctx.tenant,
+            conversation=ctx.conversation,
+            agent_config=self.agent_config,
+            request_id=request_id or uuid.uuid4().hex,
+            prompt_version=self.agent_config.prompt_version if self.agent_config else "",
+            provider=self.provider.name,
+            model=self.config.model,
+            max_steps=self.limits.max_steps,
+            token_budget=self.limits.token_budget,
+            input_messages=[m.model_dump(mode="json") for m in history],
+        )
+        state = _RunState(tracer=RunTracer(run), messages=list(history))
+        started = self._clock()
+        try:
+            outcome = self._loop(ctx, state)
+        except Exception as error:
+            # A bug in a tool, the trace or the loop: finish the run and let the caller apologise
+            # or hand off, instead of a 500 with a half-written trace.
+            logger.exception("agent loop failed", extra={"request_id": run.request_id, "run_id": run.pk})
+            state.tracer.error(f"internal error: {type(error).__name__}")
+            outcome = _Outcome(Stop.ERROR, error=f"internal error: {type(error).__name__}")
+        self._finish(run, state, outcome, latency_ms=self._ms_since(started))
+        return AgentResult(run=run, stop_reason=outcome.stop, reply=outcome.reply, messages=state.messages)
+
+    # --- the loop ----------------------------------------------------------------------------
+
+    def _loop(self, ctx: ToolContext, state: _RunState) -> _Outcome:
+        specs = self.registry.specs(self.enabled_tools)
+        while True:
+            if state.llm_calls >= self.limits.max_steps:
+                return _Outcome(Stop.MAX_STEPS)
+            if state.usage.total_tokens >= self.limits.token_budget:
+                return _Outcome(Stop.BUDGET_EXCEEDED)
+
+            started = self._clock()
+            try:
+                response = self.provider.complete(state.messages, specs, self.config)
+            except LLMError as error:
+                # The provider already retried (RetryingProvider); this is final for the run.
+                message = f"{type(error).__name__}: {error}"
+                state.tracer.error(message, latency_ms=self._ms_since(started))
+                return _Outcome(Stop.ERROR, error=message)
+            latency_ms = self._ms_since(started)
+            state.add(response)
+
+            over_budget = state.usage.total_tokens > self.limits.token_budget
+            wants_tools = response.stop_reason is StopReason.TOOL_USE and bool(response.tool_calls)
+            # Keep the reply in the history only if the history stays valid: a final answer, or
+            # tool calls we are about to answer with results.
+            keep = response.stop_reason is StopReason.END_TURN or (wants_tools and not over_budget)
+            message = response.as_message()
+            state.tracer.llm_call(response, message, latency_ms=latency_ms, appended=keep)
+            if keep:
+                state.messages.append(message)
+
+            if response.stop_reason is StopReason.END_TURN:
+                # Already paid for: return the answer even if this call went over the budget.
+                return _Outcome(Stop.FINAL_ANSWER, reply=response.text)
+            if response.stop_reason is StopReason.REFUSAL:
+                self._hand_off_after_refusal(ctx, response)
+                return _Outcome(Stop.HANDOFF)
+            if not wants_tools:
+                # max_tokens (output cut off, tool input may be incomplete) or an unknown reason.
+                return _Outcome(Stop.ERROR, error=f"model stopped with {response.stop_reason.value}")
+            if over_budget:
+                # Don't run tools (writes!) whose results the model would never see.
+                return _Outcome(Stop.BUDGET_EXCEEDED)
+
+            for call in response.tool_calls:
+                self._run_tool(call, ctx, state)
+
+            if ctx.conversation.status == Conversation.Status.HANDED_OFF:
+                return _Outcome(Stop.HANDOFF, reply=response.text)
+            if ctx.conversation.status == Conversation.Status.AWAITING_CONFIRMATION:
+                return _Outcome(Stop.AWAITING_CONFIRMATION, reply=response.text)
+
+    def _run_tool(self, call: ToolCall, ctx: ToolContext, state: _RunState) -> None:
+        state.tracer.tool_call(call.id, call.name, call.arguments)
+        started = self._clock()
+        if self.enabled_tools is not None and call.name not in self.enabled_tools:
+            # Only enabled tools are offered, but never trust the model to stay inside them.
+            result = ToolResult.failure(f"Tool {call.name!r} is not available.")
+        else:
+            result = self.registry.execute(call, ctx)
+        message = LLMMessage.tool_result(call.id, result.to_content(), is_error=not result.ok)
+        state.tracer.tool_result(
+            message,
+            name=call.name,
+            ok=result.ok,
+            replayed=result.replayed,
+            latency_ms=self._ms_since(started),
+        )
+        state.messages.append(message)
+
+    def _hand_off_after_refusal(self, ctx: ToolContext, response: LLMResponse) -> None:
+        conversation = ctx.conversation
+        conversation.status = Conversation.Status.HANDED_OFF
+        conversation.handoff_reason = "refusal"
+        category = f" (category: {response.refusal_category})" if response.refusal_category else ""
+        conversation.handoff_summary = f"The model declined to continue{category}."
+        conversation.save(update_fields=["status", "handoff_reason", "handoff_summary", "updated_at"])
+
+    # --- bookkeeping -------------------------------------------------------------------------
+
+    def _finish(self, run: AgentRun, state: _RunState, outcome: _Outcome, *, latency_ms: int) -> None:
+        usage = state.usage
+        run.stop_reason = outcome.stop
+        run.error = outcome.error
+        run.llm_calls = state.llm_calls
+        run.input_tokens = usage.input_tokens
+        run.output_tokens = usage.output_tokens
+        run.cache_read_input_tokens = usage.cache_read_input_tokens
+        run.cache_creation_input_tokens = usage.cache_creation_input_tokens
+        run.total_tokens = usage.total_tokens
+        run.cost_usd = state.cost_usd
+        run.latency_ms = latency_ms
+        run.finished_at = timezone.now()
+        run.save()
+        logger.info(
+            "agent.run.finished",
+            extra={
+                "request_id": run.request_id,
+                "run_id": run.pk,
+                "stop_reason": run.stop_reason,
+                "llm_calls": run.llm_calls,
+                "total_tokens": run.total_tokens,
+                "cost_usd": str(run.cost_usd) if run.cost_usd is not None else None,
+                "latency_ms": latency_ms,
+            },
+        )
+
+    def _ms_since(self, started: float) -> int:
+        return max(0, round((self._clock() - started) * 1000))
