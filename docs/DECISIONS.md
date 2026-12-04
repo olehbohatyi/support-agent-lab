@@ -84,3 +84,25 @@ Anthropic specifics (per the current Claude API guidance):
 - a concurrent same-day meter reading becomes a `ToolError` via the existing unique constraint;
 - invoices sort newest first in one query;
 - the handoff reason and summary are stored on the conversation.
+
+## ADR-007: Agent loop limits, stop reasons and trace (B-05)
+
+**Context.** The loop calls a model that decides by itself whether to call another tool. Without limits, a confused model can loop and spend money until a timeout. A support team also has to answer "what did the agent do in conversation X, and why?" after the fact.
+
+**Decision.**
+- One `AgentLoop.run` per customer message, ending in exactly one stop reason: `final_answer`, `handoff`, `awaiting_confirmation`, `max_steps`, `budget_exceeded`, `error`.
+- `max_steps` counts model calls. The token budget counts input, output and cache tokens. Both are checked **before** every call. A call's cost is known only after it returns, so the budget can be overshot by at most one call.
+- If the reply that crossed the budget asks for tools, the tools are **not** run. Running a write whose result the model never sees would change data without the customer being told. A final answer that crossed the budget is still returned: it is already paid for.
+- A refusal hands off to a person (`handoff_reason="refusal"`). A truncated reply (`max_tokens`) is an error and is not kept, since its tool input may be incomplete.
+- The loop never raises: provider errors (after retries) and bugs end the run with `error`, and `run.error` holds only the exception type.
+- Trace: `AgentRun` (config, prompt version, limits, input history, totals, cost, latency, `request_id`) and numbered `AgentStep` rows (`llm_call`, `tool_call`, `tool_result`, `error`). An `llm_call` stores the full assistant message including the provider state. `reconstruct_messages(run)` rebuilds the exact history from the database, and a test asserts it equals what the loop returned.
+- The returned history never ends with unanswered tool calls, so it is always valid to send next time.
+- Cost is priced per reply model (a server-side fallback can answer with another model). An unpriced model makes the total `NULL`, not a partial sum.
+- Logs are JSON (`LOG_FORMAT=json`) with ids, kinds, tool names, tokens and latency, never message text or tool arguments.
+
+**Alternatives.**
+- A wall-clock limit per run: the provider already has a timeout and retry budget; steps and tokens are what cost money.
+- Storing the trace only in logs: logs are sampled and rotated, and there would be no way to rebuild a run for debugging or evals.
+- Letting the loop raise on provider errors: the API layer would need the same mapping everywhere; a run with `error` keeps the trace complete.
+
+**Consequences.** Every model call and tool result writes one row. That is fine at this scale; in production the trace would go to a retention-managed store. The allowlist check in the loop (a tool not in `enabled_tools` is refused) is a first step; the full guardrails are B-08.
