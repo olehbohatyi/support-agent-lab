@@ -106,3 +106,12 @@ Anthropic specifics (per the current Claude API guidance):
 - Letting the loop raise on provider errors: the API layer would need the same mapping everywhere; a run with `error` keeps the trace complete.
 
 **Consequences.** Every model call and tool result writes one row. That is fine at this scale; in production the trace would go to a retention-managed store. The allowlist check in the loop (a tool not in `enabled_tools` is refused) is a first step; the full guardrails are B-08.
+
+**Revised after the PR #6 review.**
+- A crash in the middle of a tool batch left calls without results, and the provider rejects such a history. The loop now answers every open call with an error result (traced too), so the returned and rebuilt histories stay valid.
+- Tracing the error is guarded, so the run is always finished even if the failure was the database.
+- Logs carry only the error type; the full provider error text stays in the `error` step in the database.
+- After tools, the loop re-reads the conversation status from the database, so a tool that saved another `Conversation` instance (the confirm gate in B-08) is still seen.
+- Runs and tool invocations are view-only in the admin. Staff admin sees all tenants on purpose; tenant-facing access is the API (B-06), scoped with `for_tenant()`.
+- `LOG_FORMAT` accepts only `plain` or `json`; anything else stops startup.
+- Left for B-06: a customer-facing message for `max_steps`, `budget_exceeded` and `error` (the run's `reply` is empty there), and whether the API dedupes on `request_id` (not unique now, so a retried request makes a second run).
