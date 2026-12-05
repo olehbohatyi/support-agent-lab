@@ -147,3 +147,23 @@ Anthropic specifics (per the current Claude API guidance):
 - **Rate limit.** `AGENT_MESSAGE_RATE` (default `30/min`) per tenant on the message endpoint, since each message can cost model tokens. Counts live in Django's cache (per process with the default local-memory cache; a shared cache in production).
 - A replay reports the conversation's **current** status, documented in the README.
 - A unique `(conversation, request_id)` constraint was not added: after a stale takeover the same id legitimately appears on the abandoned run and the new one.
+
+## ADR-009: Knowledge base on Postgres FTS and a Context Builder (B-07)
+
+**Context.** The agent must answer FAQ questions from the tenant's own articles, in German and English, and the prompt must stay bounded however long the dialogue gets. The PRD rules out a vector DB in P0.
+
+**Decision.**
+- **Storage:** markdown files `<name>.<lang>.md` loaded by `load_kb <tenant> <dir>` into `KnowledgeDoc`, upserted by relative path (`--prune` deletes docs whose file is gone). The title is weighted A, the body B in a `tsvector` built with the document's language configuration (`german` / `english`), GIN-indexed.
+- **Query:** `plainto_tsquery` ANDs all words, so a natural question rarely matches. The query is rewritten to OR the stemmed words (`replace(plainto_tsquery(...)::text, ' & ', ' | ')`), and `ts_rank_cd` ranks articles with more and title matches higher. Each language is queried with its own configuration. The customer's language comes first; other languages only fill free slots.
+- **Context:** system prompt = agent prompt + tenant hand-off rules + customer number and language (no name, email, phone or address; tools fetch details) + top-3 articles wrapped in `<kb_article>` tags and labelled as facts, not instructions. Messages = the newest turns within 4,000 estimated tokens (3 characters per token, deliberately pessimistic), always ending with the new message and starting with a customer turn; an oversized new message is truncated from the front.
+- **Trace:** the run stores the exact system prompt and a summary (KB docs and ranks, dropped messages, token estimate), so a run still shows what the model was given after the KB changes.
+
+**Alternatives.**
+- Embeddings (pgvector or a vector DB): better on paraphrases and compounds, but a new dependency, an embedding provider and costs; P2. FTS is explainable and enough for a few dozen articles.
+- KB search as a tool the model calls: one more model step per question and the model may skip it; injecting the top-k is cheaper and deterministic. Can be added later for follow-up questions.
+- A real tokenizer for the window: provider-specific; a pessimistic estimate is enough to stay under the limit.
+
+**Consequences.**
+- FTS misses compounds and separable verbs ("Gasgeruch" vs "Gas", "ich ziehe um" vs "Umzug"). The demo articles carry a keyword line for such cases; evals (B-09+) will show where retrieval fails.
+- Only the latest customer message is the search query, so a follow-up like "and in English?" finds nothing new; the earlier articles are no longer in the prompt.
+- Earlier turns beyond the window are dropped, not summarized (rolling summary is P1).
