@@ -300,7 +300,7 @@ def test_from_agent_config_uses_its_limits_tools_and_version(ctx: ToolContext) -
         tenant=ctx.tenant,
         prompt_version="v7",
         system_prompt="Du bist ein Support-Agent.",
-        enabled_tools=["get_invoice_status"],
+        enabled_tools=["get_contract_info"],
         max_steps=2,
         token_budget=99_999,
     )

@@ -19,6 +19,9 @@ class Conversation(TenantScopedModel):
     # Filled by the handoff_to_human tool for the human agent who takes over.
     handoff_reason = models.CharField(max_length=30, blank=True)
     handoff_summary = models.TextField(blank=True)
+    # Confirm gate: the write the model asked for, waiting for the customer's explicit yes
+    # ({"tool", "arguments", "question", "requested_at"}). Set and cleared by apps.agent.guardrails.
+    pending_action = models.JSONField(null=True, blank=True)
     # The request currently being processed (one at a time per conversation, see agent.service).
     active_request_id = models.CharField(max_length=64, blank=True)
     active_since = models.DateTimeField(null=True, blank=True)

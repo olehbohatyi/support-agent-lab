@@ -51,6 +51,7 @@ from apps.tenants.models import AgentConfig
 logger = logging.getLogger(__name__)
 
 Stop = AgentRun.StopReason
+MAX_FAILED_TOOL_STREAK = 2
 
 
 @dataclass(frozen=True)
@@ -76,6 +77,8 @@ class _RunState:
     config: CompletionConfig
     usage: Usage = field(default_factory=Usage)
     llm_calls: int = 0
+    # Failed tool results in a row; two mean the agent is stuck (hand-off rule, PRD M6).
+    failed_tool_streak: int = 0
     # Priced per reply: a server-side fallback can answer with a different model.
     cost_usd: Decimal | None = Decimal(0)
 
@@ -239,6 +242,9 @@ class AgentLoop:
 
             for call in response.tool_calls:
                 self._run_tool(call, ctx, state)
+            if state.failed_tool_streak >= MAX_FAILED_TOOL_STREAK:
+                self._hand_off(ctx, reason="no_progress", summary="Two tool calls in a row failed.")
+                return _Outcome(Stop.HANDOFF, reply=response.text)
 
             # Read the status from the database: a tool may have saved another Conversation
             # instance than the one in ctx (e.g. the confirm gate in B-08).
@@ -265,6 +271,7 @@ class AgentLoop:
             latency_ms=self._ms_since(started),
         )
         state.messages.append(message)
+        state.failed_tool_streak = 0 if result.ok else state.failed_tool_streak + 1
 
     def _close_open_tool_calls(self, state: _RunState) -> None:
         """After a crash mid-batch, answer every unanswered tool call with an error result.
@@ -289,11 +296,14 @@ class AgentLoop:
                 logger.exception("could not trace a closing tool result")
 
     def _hand_off_after_refusal(self, ctx: ToolContext, response: LLMResponse) -> None:
+        category = f" (category: {response.refusal_category})" if response.refusal_category else ""
+        self._hand_off(ctx, reason="refusal", summary=f"The model declined to continue{category}.")
+
+    def _hand_off(self, ctx: ToolContext, *, reason: str, summary: str) -> None:
         conversation = ctx.conversation
         conversation.status = Conversation.Status.HANDED_OFF
-        conversation.handoff_reason = "refusal"
-        category = f" (category: {response.refusal_category})" if response.refusal_category else ""
-        conversation.handoff_summary = f"The model declined to continue{category}."
+        conversation.handoff_reason = reason
+        conversation.handoff_summary = summary
         conversation.save(update_fields=["status", "handoff_reason", "handoff_summary", "updated_at"])
 
     # --- bookkeeping -------------------------------------------------------------------------
