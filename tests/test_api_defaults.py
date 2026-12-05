@@ -12,7 +12,7 @@ class _ProbeView(APIView):
 
 
 def test_api_denies_anonymous_requests_by_default() -> None:
-    """Until tenant auth lands (B-06), any DRF view must reject anonymous calls."""
+    """Any DRF view without its own settings rejects calls that carry no tenant token."""
     request = APIRequestFactory().get("/probe/")
 
     response = _ProbeView.as_view()(request)
