@@ -83,6 +83,9 @@ def load_kb(tenant: Tenant, directory: Path, *, prune: bool = False) -> LoadResu
         )
 
     deleted = 0
+    if prune and not parsed:
+        # A wrong or empty directory would otherwise delete the tenant's whole knowledge base.
+        raise KbFormatError(f"{directory} has no .md files; refusing to prune everything")
     if prune:
         stale = docs.exclude(source_path="").exclude(source_path__in=[d.source_path for d in parsed])
         deleted, _ = stale.delete()

@@ -137,3 +137,22 @@ def test_the_customers_language_comes_first(tenants: tuple[Tenant, Tenant]) -> N
 def test_top_k_is_respected(tenants: tuple[Tenant, Tenant]) -> None:
     alpha, _ = tenants
     assert len(search_kb(alpha, "Zählerstand Abschlag Umzug Zahlung Kündigung Störung", k=2)) == 2
+
+
+def test_prune_refuses_an_empty_directory(db: None, tmp_path: Path) -> None:
+    tenant = Tenant.objects.create(name="T", slug="t")
+    _write(tmp_path, "a.de.md", "# A\n\nx")
+    load_kb(tenant, tmp_path)
+    empty = tmp_path / "empty"
+    empty.mkdir()
+
+    with pytest.raises(KbFormatError):
+        load_kb(tenant, empty, prune=True)
+    assert KnowledgeDoc.objects.for_tenant(tenant).count() == 1
+
+
+@pytest.mark.parametrize("follow_up", ["ja", "danke", "ok, und?"])
+def test_short_follow_ups_find_nothing(tenants: tuple[Tenant, Tenant], follow_up: str) -> None:
+    # Known limit (ADR-009): only the latest message is searched, and these are stop words.
+    alpha, _ = tenants
+    assert search_kb(alpha, follow_up, language="de") == []

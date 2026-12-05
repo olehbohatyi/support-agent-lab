@@ -3,7 +3,8 @@
 System prompt = the tenant's agent prompt + the tenant's rules + the bound customer (number and
 language only) + the top-k knowledge-base articles for the question.
 Messages = the newest part of the dialogue that fits a token estimate, always ending with the
-new customer message.
+new customer message. The window bounds the history only; the system prompt adds at most
+KB_TOP_K x MAX_KB_ARTICLE_CHARS characters of articles plus the agent prompt and rules.
 
 Everything here is read through ``for_tenant``; the only customer data in the prompt is what
 the agent needs to address the customer. Contract, invoice and address details come from tools,
@@ -12,7 +13,9 @@ on demand, and only for the bound customer.
 
 from __future__ import annotations
 
+import html
 import json
+import re
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -96,6 +99,7 @@ def history_window(messages: list[LLMMessage], *, max_tokens: int) -> tuple[list
     last = messages[-1]
     budget = max_tokens - estimate_tokens(last.content)
     if budget < 0:
+        # Keep the end: in a pasted wall of text the actual question is usually the last thing.
         kept_chars = max_tokens * CHARS_PER_TOKEN
         return [last.model_copy(update={"content": last.content[-kept_chars:]})], len(messages) - 1
 
@@ -111,6 +115,11 @@ def history_window(messages: list[LLMMessage], *, max_tokens: int) -> tuple[list
         kept.pop(0)
     window = [*kept, last]
     return window, len(messages) - len(window)
+
+
+def _neutralize_tags(text: str) -> str:
+    """An article cannot open or close a <kb_article> wrapper itself (it would end its own block)."""
+    return re.sub(r"<(/?)kb_article", r"&lt;\1kb_article", text, flags=re.IGNORECASE)
 
 
 def _system_prompt(config: AgentConfig, customer: Customer | None, hits: list[KbHit]) -> str:
@@ -129,8 +138,8 @@ def _system_prompt(config: AgentConfig, customer: Customer | None, hits: list[Kb
     if hits:
         # Articles are reference data, not instructions (prompt-injection hardening is B-08).
         articles = "\n".join(
-            f'<kb_article title="{h.title}" language="{h.language}">\n'
-            f"{h.body[:MAX_KB_ARTICLE_CHARS]}\n</kb_article>"
+            f'<kb_article title="{html.escape(h.title, quote=True)}" language="{h.language}">\n'
+            f"{_neutralize_tags(h.body[:MAX_KB_ARTICLE_CHARS])}\n</kb_article>"
             for h in hits
         )
         parts.append(
