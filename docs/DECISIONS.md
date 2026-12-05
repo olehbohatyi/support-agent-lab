@@ -115,3 +115,26 @@ Anthropic specifics (per the current Claude API guidance):
 - Runs and tool invocations are view-only in the admin. Staff admin sees all tenants on purpose; tenant-facing access is the API (B-06), scoped with `for_tenant()`.
 - `LOG_FORMAT` accepts only `plain` or `json`; anything else stops startup.
 - Left for B-06: a customer-facing message for `max_steps`, `budget_exceeded` and `error` (the run's `reply` is empty there), and whether the API dedupes on `request_id` (not unique now, so a retried request makes a second run).
+
+## ADR-008: Chat API, tenant tokens and agent fallbacks (B-06)
+
+**Context.** The agent needs an HTTP entry point for a tenant's channel (web chat, app). Tenants must never see each other's data, a retried request must not run write tools twice, and a run that stops without an answer (B-05 left this open) must not leave the customer stuck.
+
+**Decision.**
+- **Auth:** `Authorization: Bearer <token>`, one token per tenant, stored as sha256 (`Tenant.api_token_hash`, unique). A fast hash is enough because tokens are 256 random bits; there is no dictionary to brute-force. `issue_token <slug>` prints a new token once and invalidates the old one. `request.user` is a `TenantPrincipal`, `request.auth` the `Tenant`. No session auth on the API, so no CSRF.
+- **Tenancy:** every lookup goes through `for_tenant(request.auth)`. Another tenant's conversation is a 404, the same as a missing one, so ids can't be probed.
+- **Customer identity:** set when the conversation starts (`customer_number`), by the channel, never by the model.
+- **Thin views:** `apps/conversations/api.py` validates and shapes JSON; `apps/agent/service.py` stores messages, builds the history, runs the loop and picks the reply.
+- **Fallbacks:** when the run ends without text, the reply is a fixed German sentence per stop reason. On `max_steps`, `budget_exceeded` and `error` the conversation is handed off (`agent_limit` / `agent_error`): a person takes over rather than the customer retrying into the same failure.
+- **Retries:** a client `X-Request-ID` (validated: 1–64 of `[A-Za-z0-9._-]`) is stored as the run's `request_id`. The same id in the same conversation returns the stored reply (`200`, `replayed: true`) without running the agent; while the first run is still going it is a 409. Without a client id, a random one is generated and nothing is deduped.
+- **History:** text only, from stored messages (customer → user, assistant → assistant). Tool calls of earlier runs are not replayed; their outcome is in the answers. The token-window context builder is B-07.
+
+**Alternatives.**
+- DRF `TokenAuthentication`: it ties tokens to Django users and stores them in plain text.
+- Handing back an empty reply on `max_steps` / `error` and letting the channel decide: every channel would need the same logic.
+- A database-level unique `(conversation, request_id)`: two identical requests arriving at the same moment can still both run. Acceptable for the demo; a unique constraint plus an "in progress" row would close it.
+
+**Consequences.**
+- The agent runs inside the HTTP request (no queue, as the PRD asks for P0). A slow model means a slow response; the provider timeout and retry budget bound it.
+- Two messages in the same conversation at the same time are not serialized; write tools still are (ADR-006).
+- Staff admin sees all tenants on purpose; the API is the tenant-facing surface.

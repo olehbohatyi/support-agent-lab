@@ -23,3 +23,64 @@ Requires Docker, [uv](https://docs.astral.sh/uv/) and Python 3.14 (uv installs i
 
 Python 3.14 · Django 6.1 · Django REST Framework 3.18 · PostgreSQL 19 · pydantic 2 · httpx ·
 Anthropic SDK · pytest · ruff.
+
+## Chat API (v1)
+
+Every request carries the tenant's token: `Authorization: Bearer <token>`. Only a sha256 of the
+token is stored. Issue (or rotate) one with:
+
+```bash
+uv run python manage.py seed_demo
+TOKEN=$(uv run python manage.py issue_token stadtwerke-musterstadt)
+uv run python manage.py runserver
+```
+
+The seeded agent uses the fake provider (an echo, no API key needed). Set the tenant's
+`AgentConfig.provider` to `anthropic` in the admin and `ANTHROPIC_API_KEY` in `.env` for a real model.
+
+### Start a conversation
+
+The channel says who the customer is, not the model. `customer_number` is optional; without it,
+tools that need a customer ask for it.
+
+```bash
+curl -s -X POST localhost:8000/api/v1/conversations \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"customer_number": "SM-1001"}'
+# 201 {"id": 1, "status": "open", "customer_number": "SM-1001", "handoff_reason": null, ...}
+```
+
+### Send a customer message
+
+```bash
+curl -s -X POST localhost:8000/api/v1/conversations/1/messages \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -H "X-Request-ID: msg-0001" \
+  -d '{"content": "Hallo, wie ist mein Tarif?"}'
+# 201 {"conversation_id": 1, "reply": "...", "stop_reason": "final_answer",
+#      "status": "open", "run_id": 1, "replayed": false}
+```
+
+- `stop_reason`: `final_answer`, `handoff`, `awaiting_confirmation`, `max_steps`, `budget_exceeded`, `error`.
+  When the agent gives up (the last three), the reply is a fixed fallback and the conversation is handed off.
+- `X-Request-ID` is optional. A retry with the same id returns the first reply with `200` and
+  `"replayed": true`; the agent and its write tools do not run again. The id is echoed in the response header.
+
+### Read a conversation with its trace
+
+```bash
+curl -s localhost:8000/api/v1/conversations/1 -H "Authorization: Bearer $TOKEN"
+# 200 {"id": 1, "status": "open", "messages": [...],
+#      "runs": [{"stop_reason": "final_answer", "total_tokens": 42, "cost_usd": null,
+#                "steps": [{"index": 0, "kind": "llm_call", "latency_ms": 3, "payload": {...}}]}]}
+```
+
+### Errors
+
+| Status | When |
+|---|---|
+| 400 | invalid body, or `customer_number` not found for this tenant |
+| 401 | no token, malformed header, or unknown token |
+| 404 | the conversation does not exist **or belongs to another tenant** |
+| 409 | the conversation is handed off or closed, or the same `X-Request-ID` is still running |
+| 503 | the tenant has no active agent configuration |
