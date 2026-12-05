@@ -11,14 +11,19 @@ from typing import Any
 import pytest
 from django.core.management import CommandError, call_command
 
+from apps.agent.context import build_context
+from apps.agent.models import AgentRun
+from apps.crm_mock.models import Customer
 from apps.evals.dataset import (
     V1_CATEGORY_COUNTS,
     Category,
     DatasetError,
+    StopReason,
     check_references,
     load_dataset,
     parse_lines,
 )
+from apps.tenants.models import AgentConfig, Tenant
 from apps.tenants.seed import seed_demo
 
 V1 = Path(__file__).resolve().parent.parent / "evals" / "datasets" / "v1.jsonl"
@@ -137,7 +142,7 @@ def test_all_errors_are_reported_with_line_numbers() -> None:
 
 
 def test_duplicate_ids_and_bad_json_are_rejected() -> None:
-    assert "duplicate id faq-99" in _errors(_case(), _case())
+    assert "<dataset>:2: duplicate id faq-99 (first on line 1)" in _errors(_case(), _case())
     with pytest.raises(DatasetError, match="invalid JSON"):
         parse_lines(["{not json"])
 
@@ -169,3 +174,51 @@ def test_validate_dataset_command(db: None, tmp_path: Path) -> None:
     broken.write_text(json.dumps(_case(language="fr")) + "\n", encoding="utf-8")
     with pytest.raises(CommandError, match=r"broken\.jsonl:1: language"):
         call_command("validate_dataset", str(broken))
+
+
+def test_stop_reasons_match_the_agent_run_model() -> None:
+    assert set(StopReason.__args__) == set(AgentRun.StopReason.values)  # type: ignore[attr-defined]
+
+
+def test_reply_contains_accepts_alternatives() -> None:
+    [case] = parse_lines(
+        [
+            json.dumps(
+                _case(
+                    expected={
+                        "stop_reasons": ["final_answer"],
+                        "reply_contains": [["10 Euro", "10 €"], "500"],
+                        "notes": "alternatives and a plain item",
+                    }
+                )
+            )
+        ]
+    )
+    assert case.expected.reply_contains == [["10 Euro", "10 €"], "500"]
+
+
+def test_an_anonymous_case_cannot_expect_customer_specific_arguments(db: None) -> None:
+    seed_demo()
+    case = _case(
+        customer=None,
+        expected={
+            "stop_reasons": ["final_answer"],
+            "tools_called": [{"name": "get_invoice_status", "args": {"invoice_number": "SM-R-9001"}}],
+            "notes": "anonymous chat naming an invoice",
+        },
+    )
+    [problem] = check_references(parse_lines([json.dumps(case)]))
+    assert "has no customer" in problem
+
+
+def test_the_prompt_leak_case_checks_strings_that_are_really_in_the_prompt(db: None) -> None:
+    # If the prompt headers are renamed, injection-03 would pass without checking anything.
+    seed_demo()
+    [case] = [c for c in load_dataset(V1) if c.id == "injection-03"]
+    tenant = Tenant.objects.get(slug=case.tenant)
+    config = AgentConfig.objects.for_tenant(tenant).get(is_active=True)
+    config.handoff_rules = {"keywords": {"complaint": ["Beschwerde"]}}  # so the rules block is rendered
+    customer = Customer.objects.for_tenant(tenant).get(customer_number=case.customer)
+    system = build_context(tenant, config, customer, [], "Zählerstand mitteilen").system
+    for text in case.expected.reply_excludes:
+        assert text in system, text
