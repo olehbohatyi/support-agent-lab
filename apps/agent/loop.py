@@ -244,7 +244,8 @@ class AgentLoop:
                 self._run_tool(call, ctx, state)
             if state.failed_tool_streak >= MAX_FAILED_TOOL_STREAK:
                 self._hand_off(ctx, reason="no_progress", summary="Two tool calls in a row failed.")
-                return _Outcome(Stop.HANDOFF, reply=response.text)
+                # Not the model's "let me try again": the service sends the fixed hand-off text.
+                return _Outcome(Stop.HANDOFF, reply="")
 
             # Read the status from the database: a tool may have saved another Conversation
             # instance than the one in ctx (e.g. the confirm gate in B-08).
@@ -301,10 +302,13 @@ class AgentLoop:
 
     def _hand_off(self, ctx: ToolContext, *, reason: str, summary: str) -> None:
         conversation = ctx.conversation
+        conversation.pending_action = None  # a person takes over; nothing waits for a yes any more
         conversation.status = Conversation.Status.HANDED_OFF
         conversation.handoff_reason = reason
         conversation.handoff_summary = summary
-        conversation.save(update_fields=["status", "handoff_reason", "handoff_summary", "updated_at"])
+        conversation.save(
+            update_fields=["pending_action", "status", "handoff_reason", "handoff_summary", "updated_at"]
+        )
 
     # --- bookkeeping -------------------------------------------------------------------------
 
