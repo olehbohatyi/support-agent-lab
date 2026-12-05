@@ -394,3 +394,20 @@ def test_messages_are_rate_limited_per_tenant(api: Api, settings: object) -> Non
 
     assert codes == [201, 201, 429]
     assert _say(api.beta, beta_conversation, "Hallo").status_code == 201  # other tenant unaffected
+
+
+# --- context builder (B-07) --------------------------------------------------------------------
+
+
+def test_the_model_gets_kb_articles_and_the_run_records_them(
+    api: Api, scripted: Callable[..., FakeProvider]
+) -> None:
+    provider = scripted(fake_text("Bis zum 20. des Monats."))
+    conversation_id = _start(api.alpha, api.alpha_customer)
+    _say(api.alpha, conversation_id, "Kann ich meinen Abschlag senken?")
+
+    system = provider.calls[0].config.system
+    assert '<kb_article title="Abschlag ändern"' in system
+    run = AgentRun.objects.get()
+    assert run.system_prompt == system
+    assert run.context["kb_docs"][0]["source_path"] == "abschlag.de.md"
