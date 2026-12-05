@@ -39,6 +39,23 @@ rules and the customer number into the system prompt, and keeps the newest part 
 dialogue that fits a token estimate. The run stores the exact system prompt and which
 articles were shown.
 
+## Eval dataset
+
+`evals/datasets/v1.jsonl` holds 30 synthetic cases, one JSON object per line: 6 FAQ, 4 meter readings,
+4 address changes with confirmation, 3 invoice status, 4 hand-off, 2 out of scope, 3 unclear requests and
+4 injection or bypass attempts. 11 are in German. Each case has the tenant, the customer, the customer
+messages (sent one after another), and an `expected` block that a program can check: tools that must or
+must not be called, whether it ends with a person, acceptable stop reasons, how many writes really
+happen, words the final reply must contain or must not contain, and `notes` for the LLM judge.
+All data is made up; the German messages were checked by a model, not by a native speaker.
+
+```bash
+uv run python manage.py validate_dataset evals/datasets/v1.jsonl --check-refs
+# v1.jsonl: 30 cases valid (address_change 4, faq 6, ...; de 11, en 19)
+```
+
+`--check-refs` also checks that tenants, customers, contracts and invoices exist in the seeded demo data.
+
 ## Chat API (v1)
 
 Every request carries the tenant's token: `Authorization: Bearer <token>`. Only a sha256 of the
