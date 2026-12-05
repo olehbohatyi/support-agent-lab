@@ -128,48 +128,58 @@ def post_customer_message(
     if replay is not None:
         return replay
     try:
-        ctx = ToolContext(tenant=tenant, conversation=conversation, customer=conversation.customer)
-        loop = make_loop(config)
         rule = match_handoff_rules(text, config)
         if rule is not None:
             # A person takes over without asking the model (PRD M6): cheap, predictable, testable.
-            run = _rule_hand_off_run(tenant, conversation, loop, rule, text, request_id=request_id)
-            stop, reply = AgentRun.StopReason.HANDOFF, FALLBACK_REPLIES[AgentRun.StopReason.HANDOFF]
-        else:
-            notes = []
-            # Only the customer's own message can confirm a pending change, never the model.
-            outcome = resolve_pending_action(conversation, text, ctx, loop.registry, config)
-            if outcome is not None:
-                notes.append(outcome.note)
-            # The customer message is stored together with the reply below, not before the run: a run
-            # that dies leaves no half-answered message, and a retry does not store it twice.
-            history = build_history(tenant, conversation)
-            built = build_context(tenant, config, conversation.customer, history, text, notes=notes)
-            context = built.summary() | ({"confirmation": outcome.note} if outcome else {})
-            result = loop.run(
-                ctx, built.messages, request_id=request_id, system=built.system, context=context
-            )
-            stop, run = result.stop_reason, result.run
-            reply = result.reply or FALLBACK_REPLIES.get(stop, NOT_FINISHED_REPLY)
-            if stop == AgentRun.StopReason.AWAITING_CONFIRMATION:
-                conversation.refresh_from_db(fields=["pending_action"])
-                if conversation.pending_action:
-                    # The fixed question built from the stored arguments, not the model's wording:
-                    # the customer confirms exactly what will be executed.
-                    reply = conversation.pending_action["question"]
+            # No provider is built either, so a missing API key cannot turn this into an error.
+            with transaction.atomic():
+                run = _rule_hand_off_run(tenant, conversation, config, rule, text, request_id=request_id)
+                reply = FALLBACK_REPLIES[Stop.HANDOFF]
+                _finish(tenant, conversation, run, text, reply)
+            return ChatReply(conversation, run, reply, Stop.HANDOFF)
+
+        ctx = ToolContext(tenant=tenant, conversation=conversation, customer=conversation.customer)
+        loop = make_loop(config)
+        notes = []
+        # Only the customer's own message can confirm a pending change, never the model.
+        outcome = resolve_pending_action(conversation, text, ctx, loop.registry, config)
+        if outcome is not None:
+            notes.append(outcome.note)
+        # The customer message is stored together with the reply below, not before the run: a run
+        # that dies leaves no half-answered message, and a retry does not store it twice.
+        history = build_history(tenant, conversation)
+        built = build_context(tenant, config, conversation.customer, history, text, notes=notes)
+        context = built.summary() | ({"confirmation": outcome.note} if outcome else {})
+        result = loop.run(ctx, built.messages, request_id=request_id, system=built.system, context=context)
+        stop, run = result.stop_reason, result.run
+        reply = result.reply or FALLBACK_REPLIES.get(stop, NOT_FINISHED_REPLY)
+        if stop == AgentRun.StopReason.AWAITING_CONFIRMATION:
+            conversation.refresh_from_db(fields=["pending_action"])
+            if conversation.pending_action:
+                # The fixed question built from the stored arguments, not the model's wording:
+                # the customer confirms exactly what will be executed.
+                reply = conversation.pending_action["question"]
+        if outcome is not None and outcome.customer_message:
+            # A confirmed change is reported with fixed text, whatever the model did next.
+            reply = f"{outcome.customer_message}\n\n{reply}"
 
         # One transaction: a replay never finds a finished run without its reply and messages.
         with transaction.atomic():
             conversation.refresh_from_db(fields=["status", "handoff_reason", "handoff_summary"])
             if stop in _HAND_OFF_ON and conversation.status != Conversation.Status.HANDED_OFF:
                 _hand_off(conversation, reason=_HAND_OFF_ON[stop], stop=stop)
-            run.reply = reply
-            run.save(update_fields=["reply"])
-            for role, content in [(Message.Role.CUSTOMER, text), (Message.Role.ASSISTANT, reply)]:
-                Message.objects.create(tenant=tenant, conversation=conversation, role=role, content=content)
+            _finish(tenant, conversation, run, text, reply)
     finally:
         _release(conversation, request_id)
     return ChatReply(conversation, run, reply, stop)
+
+
+def _finish(tenant: Tenant, conversation: Conversation, run: AgentRun, text: str, reply: str) -> None:
+    """Store the reply on the run and both messages. Called inside the caller's transaction."""
+    run.reply = reply
+    run.save(update_fields=["reply"])
+    for role, content in [(Message.Role.CUSTOMER, text), (Message.Role.ASSISTANT, reply)]:
+        Message.objects.create(tenant=tenant, conversation=conversation, role=role, content=content)
 
 
 def _claim(
@@ -238,7 +248,7 @@ def build_history(tenant: Tenant, conversation: Conversation) -> list[LLMMessage
 def _rule_hand_off_run(
     tenant: Tenant,
     conversation: Conversation,
-    loop: AgentLoop,
+    config: AgentConfig,
     rule: HandoffMatch,
     text: str,
     *,
@@ -255,13 +265,13 @@ def _rule_hand_off_run(
     return AgentRun.objects.create(
         tenant=tenant,
         conversation=conversation,
-        agent_config=loop.agent_config,
+        agent_config=config,
         request_id=request_id,
-        prompt_version=loop.agent_config.prompt_version if loop.agent_config else "",
-        provider=loop.provider.name,
-        model=loop.config.model,
-        max_steps=loop.limits.max_steps,
-        token_budget=loop.limits.token_budget,
+        prompt_version=config.prompt_version,
+        provider=config.provider,
+        model=config.model,
+        max_steps=config.max_steps,
+        token_budget=config.token_budget,
         input_messages=[LLMMessage.user(text).model_dump(mode="json")],
         context={"handoff_rule": {"reason": rule.reason, "keyword": rule.keyword}},
         stop_reason=AgentRun.StopReason.HANDOFF,

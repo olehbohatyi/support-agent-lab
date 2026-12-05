@@ -197,3 +197,11 @@ Anthropic specifics (per the current Claude API guidance):
 - The keyword lists miss paraphrases ("kann ich jemanden anrufen?") and can hit false positives on single words like "court"; evals (B-09+) will measure this.
 - The explicit-yes list is strict: "ok" or "passt" cancel. Safer, but some customers will have to repeat themselves.
 - Tests use a scripted model that obeys every injection, so they prove the guarantees hold without relying on the prompt.
+
+**Revised after the PR #9 review.**
+- **A confirmed change is always reported with fixed text** (`CHANGE_SAVED` / `CHANGE_FAILED`, DE/EN), placed before whatever the model says, so the customer hears about it even if the model call that follows fails. The model's note says the customer was already told.
+- **Clearing the pending action and running it commit in one transaction**, so a crash in between leaves the change pending instead of dropping it.
+- **The status note in the system prompt carries no model-supplied arguments**, only fixed text and the tool name; a tool error is added as a quoted, escaped JSON string. Free-text arguments (street, city) could carry injected text, which must not gain system-prompt authority.
+- **Hand-off keywords are phrases where a single word is ambiguous** ("sue you", "vor Gericht", "speak to a person" instead of "sue", "Gericht", "a person"); `ß` is normalised to `ss`. Negative tests pin the cases.
+- The rule hand-off is one transaction with the stored messages and builds no provider (a missing API key cannot break it).
+- A second write call while a change waits returns "not requested" instead of a failure, so it does not count toward `no_progress`. A `no_progress` hand-off sends the fixed hand-off text, and any hand-off from the loop clears the pending action.
