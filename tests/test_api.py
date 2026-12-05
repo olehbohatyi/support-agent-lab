@@ -4,10 +4,13 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import timedelta
 from io import StringIO
 
 import pytest
+from django.core.cache import cache
 from django.core.management import call_command
+from django.utils import timezone
 from rest_framework.test import APIClient
 
 from apps.agent import service
@@ -46,6 +49,7 @@ def _client(token: str | None = None) -> APIClient:
 
 @pytest.fixture
 def api(db: None) -> Api:
+    cache.clear()  # rate-limit counters live in the cache
     seed_demo()
     alpha = Tenant.objects.get(slug=ALPHA)
     beta = Tenant.objects.get(slug=BETA)
@@ -267,3 +271,126 @@ def test_completion_config_is_unchanged_by_the_api(api: Api, scripted: Callable[
     _say(api.alpha, conversation_id, "Hallo")
     config: CompletionConfig = provider.calls[0].config
     assert "Stadtwerke Musterstadt" in config.system  # the tenant's own prompt
+
+
+# --- review fixes (PR #7) ----------------------------------------------------------------------
+
+
+def _claim(conversation_id: int, request_id: str, *, minutes_ago: int = 0) -> None:
+    """Pretend another request holds the conversation (started ``minutes_ago``)."""
+    Conversation.objects.filter(pk=conversation_id).update(
+        active_request_id=request_id, active_since=timezone.now() - timedelta(minutes=minutes_ago)
+    )
+
+
+def test_the_same_request_id_in_flight_is_409_and_runs_nothing(
+    api: Api, scripted: Callable[..., FakeProvider]
+) -> None:
+    provider = scripted(fake_text("nie"))
+    conversation_id = _start(api.alpha, api.alpha_customer)
+    _claim(conversation_id, "client-req-1")
+
+    response = _say(api.alpha, conversation_id, "Hallo", HTTP_X_REQUEST_ID="client-req-1")
+
+    assert response.status_code == 409
+    assert response.json()["error"] == "request_in_progress"
+    assert provider.calls == []
+    assert not Message.objects.exists()
+
+
+def test_one_message_per_conversation_at_a_time(api: Api, scripted: Callable[..., FakeProvider]) -> None:
+    provider = scripted(fake_text("nie"))
+    conversation_id = _start(api.alpha, api.alpha_customer)
+    _claim(conversation_id, "someone-else")
+
+    response = _say(api.alpha, conversation_id, "Hallo")
+
+    assert response.status_code == 409
+    assert response.json()["error"] == "conversation_busy"
+    assert provider.calls == []
+
+
+def test_a_stale_claim_is_taken_over_and_its_run_closed(
+    api: Api, scripted: Callable[..., FakeProvider]
+) -> None:
+    scripted(fake_text("Jetzt aber"))
+    conversation_id = _start(api.alpha, api.alpha_customer)
+    dead = AgentRun.objects.create(
+        tenant=api.alpha_tenant,
+        conversation_id=conversation_id,
+        request_id="client-req-1",
+        provider="fake",
+        model="fake-model",
+        max_steps=8,
+        token_budget=1000,
+    )
+    _claim(conversation_id, "client-req-1", minutes_ago=10)
+
+    response = _say(api.alpha, conversation_id, "Hallo", HTTP_X_REQUEST_ID="client-req-1")
+
+    assert response.status_code == 201
+    assert response.json()["reply"] == "Jetzt aber"
+    dead.refresh_from_db()
+    assert dead.stop_reason == AgentRun.StopReason.ERROR
+    assert "abandoned" in dead.error
+
+
+def test_the_claim_is_released_after_a_request(api: Api) -> None:
+    conversation_id = _start(api.alpha, api.alpha_customer)
+    _say(api.alpha, conversation_id, "Hallo")
+    conversation = Conversation.objects.get(pk=conversation_id)
+    assert (conversation.active_request_id, conversation.active_since) == ("", None)
+
+
+def test_a_crash_stores_no_messages_and_releases_the_claim(api: Api, monkeypatch: pytest.MonkeyPatch) -> None:
+    class Exploding:
+        def run(self, *args: object, **kwargs: object) -> None:
+            raise RuntimeError("process died")
+
+    monkeypatch.setattr(service, "make_loop", lambda config: Exploding())
+    conversation_id = _start(api.alpha, api.alpha_customer)
+    with pytest.raises(RuntimeError):
+        _say(api.alpha, conversation_id, "Hallo")
+
+    assert not Message.objects.exists()  # neither the question nor half an answer
+    assert Conversation.objects.get(pk=conversation_id).active_request_id == ""
+
+
+def test_a_reused_request_id_with_other_content_is_409(
+    api: Api, scripted: Callable[..., FakeProvider]
+) -> None:
+    scripted(fake_text("Erste"))
+    conversation_id = _start(api.alpha, api.alpha_customer)
+    _say(api.alpha, conversation_id, "Frage A", HTTP_X_REQUEST_ID="client-req-1")
+
+    response = _say(api.alpha, conversation_id, "Frage B", HTTP_X_REQUEST_ID="client-req-1")
+
+    assert response.status_code == 409
+    assert response.json()["error"] == "request_id_reused"
+
+
+def test_another_tenant_reusing_a_request_id_gets_its_own_run(
+    api: Api, scripted: Callable[..., FakeProvider]
+) -> None:
+    scripted(fake_text("Alpha-Antwort"), fake_text("Beta-Antwort"))
+    alpha_conversation = _start(api.alpha, api.alpha_customer)
+    beta_conversation = _start(api.beta, api.beta_customer)
+    _say(api.alpha, alpha_conversation, "Hallo", HTTP_X_REQUEST_ID="shared-id")
+
+    response = _say(api.beta, beta_conversation, "Hallo", HTTP_X_REQUEST_ID="shared-id")
+
+    assert response.status_code == 201
+    assert response.json()["replayed"] is False
+    assert response.json()["reply"] == "Beta-Antwort"
+
+
+def test_messages_are_rate_limited_per_tenant(api: Api, settings: object) -> None:
+    settings.AGENT_MESSAGE_RATE = "2/min"  # type: ignore[attr-defined]
+    cache.clear()
+    conversation_id = _start(api.alpha, api.alpha_customer)
+    beta_conversation = _start(api.beta, api.beta_customer)
+
+    codes = [_say(api.alpha, conversation_id, f"Nachricht {i}").status_code for i in range(3)]
+
+    assert codes == [201, 201, 429]
+    assert _say(api.beta, beta_conversation, "Hallo").status_code == 201  # other tenant unaffected
