@@ -65,6 +65,9 @@ curl -s -X POST localhost:8000/api/v1/conversations/1/messages \
   When the agent gives up (the last three), the reply is a fixed fallback and the conversation is handed off.
 - `X-Request-ID` is optional. A retry with the same id returns the first reply with `200` and
   `"replayed": true`; the agent and its write tools do not run again. The id is echoed in the response header.
+  Reusing an id for a different message is a `409`. `status` is the conversation's current status, also on a replay.
+- One message per conversation is processed at a time; a second one sent meanwhile gets `409 conversation_busy`.
+- Messages are rate-limited per tenant (`AGENT_MESSAGE_RATE`, default `30/min`).
 
 ### Read a conversation with its trace
 
@@ -82,5 +85,6 @@ curl -s localhost:8000/api/v1/conversations/1 -H "Authorization: Bearer $TOKEN"
 | 400 | invalid body, or `customer_number` not found for this tenant |
 | 401 | no token, malformed header, or unknown token |
 | 404 | the conversation does not exist **or belongs to another tenant** |
-| 409 | the conversation is handed off or closed, or the same `X-Request-ID` is still running |
+| 409 | `conversation_not_open` (handed off or closed), `conversation_busy` (another message is running), `request_in_progress` (same `X-Request-ID` still running), `request_id_reused` (same id, different message) |
+| 429 | the tenant's message rate limit is reached |
 | 503 | the tenant has no active agent configuration |

@@ -138,3 +138,12 @@ Anthropic specifics (per the current Claude API guidance):
 - The agent runs inside the HTTP request (no queue, as the PRD asks for P0). A slow model means a slow response; the provider timeout and retry budget bound it.
 - Two messages in the same conversation at the same time are not serialized; write tools still are (ADR-006).
 - Staff admin sees all tenants on purpose; the API is the tenant-facing surface.
+
+**Revised after the PR #7 review.**
+- **Claim under a lock.** Looking for an earlier run and starting a new one was check-then-act: two requests with the same id could both run the agent and its write tools. Now the service locks the conversation row (`select_for_update`), replays a finished run or claims the conversation (`active_request_id`, `active_since`), and commits. The same id still in flight is `409 request_in_progress`; any other message meanwhile is `409 conversation_busy`. This also gives one message per conversation at a time. The lock is held only for the claim, not during the model call.
+- **Dead requests.** A claim older than 5 minutes (longer than any run, given the provider timeout and retry budget) is taken over, and the dead run is closed as `error` ("abandoned"). Before, a crashed request made its id return 409 forever.
+- **Atomic finish.** The customer message, the assistant message, the run's reply and a hand-off are written in one transaction after the run. A replay only considers runs with a reply, so it never returns an empty one; a crashed run stores no half-answered message, and its retry does not store the customer message twice.
+- **Reused id.** The same id with a different message is `409 request_id_reused` (compared with the run's stored input), not a silent replay.
+- **Rate limit.** `AGENT_MESSAGE_RATE` (default `30/min`) per tenant on the message endpoint, since each message can cost model tokens. Counts live in Django's cache (per process with the default local-memory cache; a shared cache in production).
+- A replay reports the conversation's **current** status, documented in the README.
+- A unique `(conversation, request_id)` constraint was not added: after a stale takeover the same id legitimately appears on the abandoned run and the new one.
