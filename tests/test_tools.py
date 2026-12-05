@@ -62,7 +62,10 @@ def world(db: None) -> World:
 
 
 def _run(world: World, name: str, **arguments: object):  # type: ignore[no-untyped-def]
-    return default_registry().execute(ToolCall(id="c1", name=name, arguments=arguments), world.ctx)
+    # These tests exercise the tools themselves, i.e. what runs after the customer confirmed.
+    # The confirm gate in front of the write tools is tested in test_guardrails.py.
+    call = ToolCall(id="c1", name=name, arguments=arguments)
+    return default_registry().execute(call, world.ctx, confirmed=True)
 
 
 # --- Schemas ------------------------------------------------------------------------------------

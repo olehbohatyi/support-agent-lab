@@ -8,7 +8,8 @@ instead of a crashed conversation:
 2. arguments fail pydantic -> error result with the field errors, nothing runs;
 3. handler raises ToolError (a business rule) -> error result with that message;
 4. anything else           -> logged, generic error result (internals are not leaked);
-5. write tools are idempotent: same conversation + tool + arguments returns the stored result.
+5. write tools are idempotent: same conversation + tool + arguments returns the stored result;
+6. tools that need confirmation are not run: the call becomes the conversation's pending action.
 
 Tools never take a customer id as an argument: they act on ``ToolContext.customer``, the
 customer bound to the conversation. The model cannot point a tool at someone else's data.
@@ -87,8 +88,17 @@ class Tool:
     description: str
     args_model: type[ToolArgs]
     handler: Handler
-    # Write tools change data: they are idempotent here and need the confirm gate (B-08).
+    # Write tools change data: they are idempotent here.
     writes: bool = False
+    # Confirm gate (apps.agent.guardrails): a model call only stores the action; it runs after
+    # the customer's explicit yes. ``confirm_question(args, language)`` is what the customer sees.
+    requires_confirmation: bool = False
+    confirm_question: Callable[[Any, str], str] | None = None
+
+    def confirmation_question(self, args: ToolArgs, language: str) -> str:
+        if self.confirm_question is None:
+            return f"Confirm {self.name} with {args.model_dump(mode='json')}? (yes / no)"
+        return self.confirm_question(args, language)
 
     def spec(self) -> ToolSpec:
         return ToolSpec(
@@ -162,7 +172,8 @@ class ToolRegistry:
         names = self.names if enabled is None else sorted(n for n in enabled if n in self._tools)
         return [self._tools[n].spec() for n in names]
 
-    def execute(self, call: ToolCall, ctx: ToolContext) -> ToolResult:
+    def execute(self, call: ToolCall, ctx: ToolContext, *, confirmed: bool = False) -> ToolResult:
+        """Run a tool call. ``confirmed`` is set only by the service, after the customer's yes."""
         tool = self._tools.get(call.name)
         if tool is None:
             return ToolResult.failure(f"Unknown tool {call.name!r}.")
@@ -170,6 +181,11 @@ class ToolRegistry:
             args = tool.args_model.model_validate(call.arguments)
         except ValidationError as error:
             return ToolResult.failure(f"Invalid arguments for {call.name}: {_format_errors(error)}")
+        if tool.requires_confirmation and not confirmed:
+            # Imported here: guardrails builds on this module (no import cycle at load time).
+            from apps.agent.guardrails import request_confirmation
+
+            return request_confirmation(tool, args, ctx)
         if tool.writes:
             return self._execute_write(tool, args, ctx)
         return self._run(tool, args, ctx)

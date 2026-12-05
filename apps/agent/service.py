@@ -19,11 +19,13 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import timedelta
+from decimal import Decimal
 
 from django.db import transaction
 from django.utils import timezone
 
 from apps.agent.context import build_context
+from apps.agent.guardrails import HandoffMatch, match_handoff_rules, resolve_pending_action
 from apps.agent.llm.base import LLMMessage, Role
 from apps.agent.loop import AgentLoop
 from apps.agent.models import AgentRun
@@ -127,17 +129,35 @@ def post_customer_message(
         return replay
     try:
         ctx = ToolContext(tenant=tenant, conversation=conversation, customer=conversation.customer)
-        # The customer message is stored together with the reply below, not before the run: a run
-        # that dies leaves no half-answered message, and a retry does not store it twice.
-        history = build_history(tenant, conversation)
-        built = build_context(tenant, config, conversation.customer, history, text)
-        result = make_loop(config).run(
-            ctx, built.messages, request_id=request_id, system=built.system, context=built.summary()
-        )
+        loop = make_loop(config)
+        rule = match_handoff_rules(text, config)
+        if rule is not None:
+            # A person takes over without asking the model (PRD M6): cheap, predictable, testable.
+            run = _rule_hand_off_run(tenant, conversation, loop, rule, text, request_id=request_id)
+            stop, reply = AgentRun.StopReason.HANDOFF, FALLBACK_REPLIES[AgentRun.StopReason.HANDOFF]
+        else:
+            notes = []
+            # Only the customer's own message can confirm a pending change, never the model.
+            outcome = resolve_pending_action(conversation, text, ctx, loop.registry, config)
+            if outcome is not None:
+                notes.append(outcome.note)
+            # The customer message is stored together with the reply below, not before the run: a run
+            # that dies leaves no half-answered message, and a retry does not store it twice.
+            history = build_history(tenant, conversation)
+            built = build_context(tenant, config, conversation.customer, history, text, notes=notes)
+            context = built.summary() | ({"confirmation": outcome.note} if outcome else {})
+            result = loop.run(
+                ctx, built.messages, request_id=request_id, system=built.system, context=context
+            )
+            stop, run = result.stop_reason, result.run
+            reply = result.reply or FALLBACK_REPLIES.get(stop, NOT_FINISHED_REPLY)
+            if stop == AgentRun.StopReason.AWAITING_CONFIRMATION:
+                conversation.refresh_from_db(fields=["pending_action"])
+                if conversation.pending_action:
+                    # The fixed question built from the stored arguments, not the model's wording:
+                    # the customer confirms exactly what will be executed.
+                    reply = conversation.pending_action["question"]
 
-        stop = result.stop_reason
-        reply = result.reply or FALLBACK_REPLIES.get(stop, NOT_FINISHED_REPLY)
-        run = result.run
         # One transaction: a replay never finds a finished run without its reply and messages.
         with transaction.atomic():
             conversation.refresh_from_db(fields=["status", "handoff_reason", "handoff_summary"])
@@ -213,6 +233,41 @@ def build_history(tenant: Tenant, conversation: Conversation) -> list[LLMMessage
     roles = {Message.Role.CUSTOMER: Role.USER, Message.Role.ASSISTANT: Role.ASSISTANT}
     messages = Message.objects.for_tenant(tenant).filter(conversation=conversation)
     return [LLMMessage(role=roles[m.role], content=m.content) for m in messages if m.role in roles]
+
+
+def _rule_hand_off_run(
+    tenant: Tenant,
+    conversation: Conversation,
+    loop: AgentLoop,
+    rule: HandoffMatch,
+    text: str,
+    *,
+    request_id: str,
+) -> AgentRun:
+    """Hand off by rule and record it as a run with no model calls, so the trace shows why."""
+    conversation.pending_action = None  # a pending change is dropped when a person takes over
+    conversation.status = Conversation.Status.HANDED_OFF
+    conversation.handoff_reason = rule.reason
+    conversation.handoff_summary = f"Hand-off rule '{rule.reason}' matched (keyword '{rule.keyword}')."
+    conversation.save(
+        update_fields=["pending_action", "status", "handoff_reason", "handoff_summary", "updated_at"]
+    )
+    return AgentRun.objects.create(
+        tenant=tenant,
+        conversation=conversation,
+        agent_config=loop.agent_config,
+        request_id=request_id,
+        prompt_version=loop.agent_config.prompt_version if loop.agent_config else "",
+        provider=loop.provider.name,
+        model=loop.config.model,
+        max_steps=loop.limits.max_steps,
+        token_budget=loop.limits.token_budget,
+        input_messages=[LLMMessage.user(text).model_dump(mode="json")],
+        context={"handoff_rule": {"reason": rule.reason, "keyword": rule.keyword}},
+        stop_reason=AgentRun.StopReason.HANDOFF,
+        cost_usd=Decimal(0),
+        finished_at=timezone.now(),
+    )
 
 
 def _hand_off(conversation: Conversation, *, reason: str, stop: str) -> None:

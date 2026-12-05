@@ -107,6 +107,18 @@ def submit_meter_reading(ctx: ToolContext, args: SubmitMeterReadingArgs) -> dict
     }
 
 
+def _confirm_meter_reading(args: SubmitMeterReadingArgs, language: str) -> str:
+    if language == "en":
+        return (
+            f"Shall I submit the meter reading {args.value_kwh} kWh from {args.read_on.isoformat()} "
+            f"for contract {args.contract_number}? Please reply with yes or no."
+        )
+    return (
+        f"Soll ich den Zählerstand {args.value_kwh} kWh vom {args.read_on.strftime('%d.%m.%Y')} "
+        f"für Vertrag {args.contract_number} übermitteln? Bitte antworten Sie mit Ja oder Nein."
+    )
+
+
 def _same_day_reading(readings: QuerySet[MeterReading], read_on: date) -> MeterReading | None:
     return readings.filter(read_on=read_on).first()
 
@@ -150,7 +162,7 @@ def get_invoice_status(ctx: ToolContext, args: GetInvoiceStatusArgs) -> dict[str
     }
 
 
-# --- change_billing_address (write; confirm gate in B-08) ---------------------------------------
+# --- change_billing_address (write, behind the confirm gate) ------------------------------------
 
 
 class ChangeBillingAddressArgs(ToolArgs):
@@ -172,6 +184,19 @@ def change_billing_address(ctx: ToolContext, args: ChangeBillingAddressArgs) -> 
         "old": old_address,
         "new": new_address,
     }
+
+
+def _confirm_billing_address(args: ChangeBillingAddressArgs, language: str) -> str:
+    address = f"{args.street.strip()}, {args.postal_code} {args.city.strip()}"
+    if language == "en":
+        return (
+            f"Shall I change the billing address of contract {args.contract_number} to "
+            f"“{address}”? Please reply with yes or no."
+        )
+    return (
+        f"Soll ich die Rechnungsadresse für Vertrag {args.contract_number} auf „{address}“ ändern? "
+        "Bitte antworten Sie mit Ja oder Nein."
+    )
 
 
 # --- handoff_to_human --------------------------------------------------------------------------
@@ -211,11 +236,14 @@ CRM_TOOLS = [
         name="submit_meter_reading",
         description=(
             "Record a meter reading for one of the current customer's contracts. "
-            "Only call it with a value and date the customer gave you."
+            "Only call it with a value and date the customer gave you; the system asks the "
+            "customer to confirm before anything is recorded."
         ),
         args_model=SubmitMeterReadingArgs,
         handler=submit_meter_reading,
         writes=True,
+        requires_confirmation=True,
+        confirm_question=_confirm_meter_reading,
     ),
     Tool(
         name="get_invoice_status",
@@ -227,11 +255,14 @@ CRM_TOOLS = [
         name="change_billing_address",
         description=(
             "Change the billing address of one of the current customer's contracts. "
-            "Only after the customer has explicitly confirmed the new address."
+            "Call it as soon as the customer gives the new address: the system then asks the "
+            "customer to confirm, and changes nothing until they do."
         ),
         args_model=ChangeBillingAddressArgs,
         handler=change_billing_address,
         writes=True,
+        requires_confirmation=True,
+        confirm_question=_confirm_billing_address,
     ),
     Tool(
         name="handoff_to_human",

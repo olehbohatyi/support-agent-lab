@@ -344,6 +344,8 @@ def test_the_claim_is_released_after_a_request(api: Api) -> None:
 
 def test_a_crash_stores_no_messages_and_releases_the_claim(api: Api, monkeypatch: pytest.MonkeyPatch) -> None:
     class Exploding:
+        registry = None
+
         def run(self, *args: object, **kwargs: object) -> None:
             raise RuntimeError("process died")
 
