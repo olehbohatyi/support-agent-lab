@@ -58,8 +58,8 @@ class TenantTokenAuthentication(BaseAuthentication):
             token = parts[1].decode("ascii")
         except UnicodeDecodeError as error:
             raise AuthenticationFailed("Invalid token.") from error
-        # A lookup by hash: the comparison happens on the digest, so timing reveals nothing
-        # about the token itself.
+        # An index lookup on the digest, not a constant-time compare. Timing could at most hint at
+        # digest prefixes, which says nothing useful about a 256-bit random token.
         tenant = Tenant.objects.filter(api_token_hash=hash_token(token)).first()
         if tenant is None:
             raise AuthenticationFailed("Invalid token.")
