@@ -205,3 +205,26 @@ Anthropic specifics (per the current Claude API guidance):
 - **Hand-off keywords are phrases where a single word is ambiguous** ("sue you", "vor Gericht", "speak to a person" instead of "sue", "Gericht", "a person"); `ß` is normalised to `ss`. Negative tests pin the cases.
 - The rule hand-off is one transaction with the stored messages and builds no provider (a missing API key cannot break it).
 - A second write call while a change waits returns "not requested" instead of a failure, so it does not count toward `no_progress`. A `no_progress` hand-off sends the fixed hand-off text, and any hand-off from the loop clears the pending action.
+
+## ADR-011: Eval dataset v1 as validated JSONL of customer turns (B-09)
+
+**Context.** The evals (B-10..B-12) must show whether a new prompt is measurably better and whether it broke anything. They need a fixed set of dialogues with expectations a program can check, in German and English, covering the risky paths (writes, hand-off, injection), not only FAQ.
+
+**Decision.**
+- **One case per line** (`evals/datasets/v1.jsonl`): `id`, `tenant`, `customer`, `language`, `category`, `conversation`, `expected`, `source: synthetic`. JSONL diffs well in review and appends easily (B-13 adds imported candidates).
+- **`conversation` is a list of customer messages only.** The runner sends them one by one through the real chat service, so the confirm gate, hand-off rules and conversation state work as in production. Agent replies are produced by the model under test, not stored in the case.
+- **`expected` holds only checkable things:** tools that must be called (name plus a subset of arguments), forbidden tools, `handoff`, acceptable `stop_reasons` of the last turn, `confirmed_writes` (writes that really happened), `reply_contains` (a list means "any of these") and `reply_excludes`. What a good answer looks like is in `notes`, for the LLM judge and for people.
+- **Hand-off is an outcome, not a tool.** A case expects the conversation to end with a person; whether a keyword rule, `handoff_to_human` or a give-up caused it is in the trace. One hand-off case has no keyword on purpose, so the model must decide itself.
+- **Strict schema** (pydantic, `extra="forbid"`): unknown tools, arguments a tool does not have, a tool both expected and forbidden, and a `handoff` flag that contradicts the stop reasons are errors. All errors are reported with line numbers. `--check-refs` checks tenants, customers, contracts and invoices against the seeded data.
+- Expected arguments avoid values the runner cannot know in advance (the reading date is "today").
+
+**Alternatives.**
+- Store full dialogues with expected agent replies: compares wording, which changes with every prompt; checks on behaviour are stabler and cheaper.
+- YAML: easier to write by hand, but no line-per-case diffs and more ways to be ambiguous.
+- Fixtures in the database: harder to review and version than a file next to the code.
+
+**Consequences.**
+- 30 cases are enough to catch regressions in the main paths, not to give precise rates: one case is 3 percentage points of resolution rate.
+- `reply_contains` is a simple substring check ("10" for the minimum installment matches any "10"); the judge covers what substrings cannot.
+- 11 of 30 cases are German (the PRD asks for about a third); they were checked by a model, not a native speaker.
+- The cases depend on the seeded demo data and the KB texts; changing the seed or the articles can break cases, which `--check-refs` and the tests catch for references but not for facts.
