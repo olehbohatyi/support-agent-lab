@@ -19,6 +19,9 @@ class Conversation(TenantScopedModel):
     # Filled by the handoff_to_human tool for the human agent who takes over.
     handoff_reason = models.CharField(max_length=30, blank=True)
     handoff_summary = models.TextField(blank=True)
+    # The request currently being processed (one at a time per conversation, see agent.service).
+    active_request_id = models.CharField(max_length=64, blank=True)
+    active_since = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
