@@ -23,6 +23,7 @@ from datetime import timedelta
 from django.db import transaction
 from django.utils import timezone
 
+from apps.agent.context import build_context
 from apps.agent.llm.base import LLMMessage, Role
 from apps.agent.loop import AgentLoop
 from apps.agent.models import AgentRun
@@ -128,8 +129,11 @@ def post_customer_message(
         ctx = ToolContext(tenant=tenant, conversation=conversation, customer=conversation.customer)
         # The customer message is stored together with the reply below, not before the run: a run
         # that dies leaves no half-answered message, and a retry does not store it twice.
-        history = [*build_history(tenant, conversation), LLMMessage.user(text)]
-        result = make_loop(config).run(ctx, history, request_id=request_id)
+        history = build_history(tenant, conversation)
+        built = build_context(tenant, config, conversation.customer, history, text)
+        result = make_loop(config).run(
+            ctx, built.messages, request_id=request_id, system=built.system, context=built.summary()
+        )
 
         stop = result.stop_reason
         reply = result.reply or FALLBACK_REPLIES.get(stop, NOT_FINISHED_REPLY)
@@ -204,7 +208,7 @@ def build_history(tenant: Tenant, conversation: Conversation) -> list[LLMMessage
     """The stored dialogue as model messages: customer → user, assistant → assistant.
 
     Text only: tool calls of earlier runs are not replayed; their outcome is in the answers.
-    A token-based history window is the Context Builder's job (B-07).
+    The Context Builder (apps.agent.context) cuts it to a token window.
     """
     roles = {Message.Role.CUSTOMER: Role.USER, Message.Role.ASSISTANT: Role.ASSISTANT}
     messages = Message.objects.for_tenant(tenant).filter(conversation=conversation)
