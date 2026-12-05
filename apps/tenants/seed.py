@@ -3,6 +3,7 @@
 Idempotent: running it twice updates the same rows instead of duplicating them.
 It also resets them: edits made in the admin (e.g. a prompt) are overwritten.
 All names, addresses and contacts are placeholders (Musterstadt, example.com).
+The demo FAQ in kb/<tenant-slug>/ is loaded too.
 """
 
 from __future__ import annotations
@@ -10,11 +11,14 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import Decimal
+from pathlib import Path
 
+from django.conf import settings
 from django.db import transaction
 from django.utils import timezone
 
 from apps.crm_mock.models import Contract, Customer, Invoice
+from apps.knowledge.loader import load_kb
 from apps.tenants.models import AgentConfig, Tenant
 
 DEFAULT_TOOLS = [
@@ -134,6 +138,10 @@ class SeedResult:
     customers: int
 
 
+# The demo FAQ shipped with the repo: kb/<tenant-slug>/<name>.<lang>.md
+KB_ROOT = Path(settings.BASE_DIR) / "kb"
+
+
 @transaction.atomic
 def seed_demo() -> SeedResult:
     customers = 0
@@ -182,4 +190,7 @@ def seed_demo() -> SeedResult:
                 },
             )
             customers += 1
+        kb_dir = KB_ROOT / slug
+        if kb_dir.is_dir():
+            load_kb(tenant, kb_dir, prune=True)
     return SeedResult(tenants=len(_TENANTS), customers=customers)
