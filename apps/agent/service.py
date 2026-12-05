@@ -1,21 +1,27 @@
 """Chat service: what the API does with a customer message. No HTTP types in here (views are thin).
 
 One customer message = one agent run:
-1. refuse if the conversation is with a human or closed;
-2. store the customer message;
-3. build the history from stored messages and run the loop;
-4. pick the reply (the model's answer, or a fixed fallback when the run stopped without one);
-5. hand off when the agent could not finish (max_steps, budget_exceeded, error);
-6. store the reply on the run and as an assistant message.
+1. under a lock on the conversation: replay a finished request with the same client id, refuse
+   if the conversation is with a human, closed or busy with another message, else claim it;
+2. build the history from stored messages plus the new one and run the loop;
+3. pick the reply (the model's answer, or a fixed fallback when the run stopped without one);
+4. in one transaction: hand off when the agent could not finish (max_steps, budget_exceeded,
+   error), store the reply on the run, store the customer and assistant messages;
+5. release the claim.
 
 A request repeated with the same client ``X-Request-ID`` returns the stored reply of the first
-run instead of running the agent (and its write tools) again.
+run instead of running the agent (and its write tools) again. One message per conversation is
+processed at a time.
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import timedelta
+
+from django.db import transaction
+from django.utils import timezone
 
 from apps.agent.llm.base import LLMMessage, Role
 from apps.agent.loop import AgentLoop
@@ -26,6 +32,9 @@ from apps.crm_mock.models import Customer
 from apps.tenants.models import AgentConfig, Tenant
 
 AGENT_NAME = "support"
+# Longer than any run can take (provider timeout x retries, ADR-005), so only a dead request's
+# claim is ever taken over.
+CLAIM_STALE_AFTER = timedelta(minutes=5)
 Stop = AgentRun.StopReason
 
 # Shown when the run ended without text from the model. The demo tenants are German utilities.
@@ -60,6 +69,14 @@ class DuplicateRequestInProgressError(ChatError):
 
 class AgentNotConfiguredError(ChatError):
     code = "agent_not_configured"
+
+
+class ConversationBusyError(ChatError):
+    code = "conversation_busy"
+
+
+class RequestIdReusedError(ChatError):
+    code = "request_id_reused"
 
 
 @dataclass(frozen=True)
@@ -100,39 +117,87 @@ def post_customer_message(
     request_id: str,
     client_request_id: str | None = None,
 ) -> ChatReply:
-    if client_request_id:
-        previous = (
-            AgentRun.objects.for_tenant(tenant)
-            .filter(conversation=conversation, request_id=client_request_id)
-            .first()
-        )
-        if previous is not None:
-            if not previous.stop_reason:
-                raise DuplicateRequestInProgressError("This request is still being processed.")
-            return ChatReply(conversation, previous, previous.reply, previous.stop_reason, replayed=True)
-
-    if conversation.status in {Conversation.Status.HANDED_OFF, Conversation.Status.CLOSED}:
-        raise ConversationNotOpenError(f"The conversation is {conversation.status}.")
     config = AgentConfig.objects.for_tenant(tenant).filter(name=AGENT_NAME, is_active=True).first()
     if config is None:
         raise AgentNotConfiguredError("No active agent configuration for this tenant.")
 
-    Message.objects.create(tenant=tenant, conversation=conversation, role=Message.Role.CUSTOMER, content=text)
-    ctx = ToolContext(tenant=tenant, conversation=conversation, customer=conversation.customer)
-    result = make_loop(config).run(ctx, build_history(tenant, conversation), request_id=request_id)
+    replay = _claim(tenant, conversation, text, request_id=request_id, client_request_id=client_request_id)
+    if replay is not None:
+        return replay
+    try:
+        ctx = ToolContext(tenant=tenant, conversation=conversation, customer=conversation.customer)
+        # The customer message is stored together with the reply below, not before the run: a run
+        # that dies leaves no half-answered message, and a retry does not store it twice.
+        history = [*build_history(tenant, conversation), LLMMessage.user(text)]
+        result = make_loop(config).run(ctx, history, request_id=request_id)
 
-    stop = result.stop_reason
-    if stop in _HAND_OFF_ON and conversation.status != Conversation.Status.HANDED_OFF:
-        _hand_off(conversation, reason=_HAND_OFF_ON[stop], stop=stop)
-    reply = result.reply or FALLBACK_REPLIES.get(stop, NOT_FINISHED_REPLY)
-
-    run = result.run
-    run.reply = reply
-    run.save(update_fields=["reply"])
-    Message.objects.create(
-        tenant=tenant, conversation=conversation, role=Message.Role.ASSISTANT, content=reply
-    )
+        stop = result.stop_reason
+        reply = result.reply or FALLBACK_REPLIES.get(stop, NOT_FINISHED_REPLY)
+        run = result.run
+        # One transaction: a replay never finds a finished run without its reply and messages.
+        with transaction.atomic():
+            conversation.refresh_from_db(fields=["status", "handoff_reason", "handoff_summary"])
+            if stop in _HAND_OFF_ON and conversation.status != Conversation.Status.HANDED_OFF:
+                _hand_off(conversation, reason=_HAND_OFF_ON[stop], stop=stop)
+            run.reply = reply
+            run.save(update_fields=["reply"])
+            for role, content in [(Message.Role.CUSTOMER, text), (Message.Role.ASSISTANT, reply)]:
+                Message.objects.create(tenant=tenant, conversation=conversation, role=role, content=content)
+    finally:
+        _release(conversation, request_id)
     return ChatReply(conversation, run, reply, stop)
+
+
+def _claim(
+    tenant: Tenant, conversation: Conversation, text: str, *, request_id: str, client_request_id: str | None
+) -> ChatReply | None:
+    """Check for a replay and mark the conversation busy, under a row lock.
+
+    The lock makes "look for an earlier run, then claim" one step: two requests with the same
+    id (or two messages in one conversation) cannot both get past it. The claim is released
+    when the request ends; a claim older than CLAIM_STALE_AFTER belongs to a process that died
+    and is taken over.
+    """
+    with transaction.atomic():
+        locked = Conversation.objects.for_tenant(tenant).select_for_update().get(pk=conversation.pk)
+        if client_request_id:
+            previous = (
+                AgentRun.objects.for_tenant(tenant)
+                .filter(conversation=locked, request_id=client_request_id)
+                .exclude(reply="")  # finished: the reply is written in the same transaction as the messages
+                .first()
+            )
+            if previous is not None:
+                if previous.input_messages and previous.input_messages[-1].get("content") != text:
+                    raise RequestIdReusedError("This X-Request-ID was already used for another message.")
+                return ChatReply(locked, previous, previous.reply, previous.stop_reason, replayed=True)
+
+        if locked.status in {Conversation.Status.HANDED_OFF, Conversation.Status.CLOSED}:
+            raise ConversationNotOpenError(f"The conversation is {locked.status}.")
+        now = timezone.now()
+        if locked.active_request_id and locked.active_since and now - locked.active_since < CLAIM_STALE_AFTER:
+            if locked.active_request_id == client_request_id:
+                raise DuplicateRequestInProgressError("This request is still being processed.")
+            raise ConversationBusyError("Another message of this conversation is still being processed.")
+        if locked.active_request_id:
+            # The previous holder died mid-run: close its run so the trace says what happened.
+            AgentRun.objects.for_tenant(tenant).filter(conversation=locked, stop_reason="").update(
+                stop_reason=AgentRun.StopReason.ERROR,
+                error="abandoned: the request did not finish",
+                finished_at=now,
+            )
+        locked.active_request_id = request_id
+        locked.active_since = now
+        locked.save(update_fields=["active_request_id", "active_since"])
+    conversation.status = locked.status
+    return None
+
+
+def _release(conversation: Conversation, request_id: str) -> None:
+    # A queryset update: it must not overwrite the status that tools or the hand-off just saved.
+    Conversation.objects.filter(pk=conversation.pk, active_request_id=request_id).update(
+        active_request_id="", active_since=None
+    )
 
 
 def build_history(tenant: Tenant, conversation: Conversation) -> list[LLMMessage]:
