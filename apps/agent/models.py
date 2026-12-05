@@ -59,6 +59,10 @@ class AgentRun(TenantScopedModel):
     max_steps = models.PositiveSmallIntegerField()
     token_budget = models.PositiveIntegerField()
     input_messages = models.JSONField(default=list)
+    # The system prompt the model got (agent prompt + rules + customer + KB articles) and how the
+    # context was built (KB docs shown, history messages dropped, token estimate).
+    system_prompt = models.TextField(blank=True)
+    context = models.JSONField(default=dict, blank=True)
 
     # Filled when the run finishes. Empty stop_reason = still running (or the process died).
     stop_reason = models.CharField(max_length=30, choices=StopReason, blank=True)

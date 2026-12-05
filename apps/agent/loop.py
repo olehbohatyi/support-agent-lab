@@ -24,6 +24,7 @@ import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from decimal import Decimal
+from typing import Any
 
 from django.utils import timezone
 
@@ -72,6 +73,7 @@ class AgentResult:
 class _RunState:
     tracer: RunTracer
     messages: list[LLMMessage]
+    config: CompletionConfig
     usage: Usage = field(default_factory=Usage)
     llm_calls: int = 0
     # Priced per reply: a server-side fallback can answer with a different model.
@@ -141,8 +143,21 @@ class AgentLoop:
     # --- public ------------------------------------------------------------------------------
 
     def run(
-        self, ctx: ToolContext, history: list[LLMMessage], *, request_id: str | None = None
+        self,
+        ctx: ToolContext,
+        history: list[LLMMessage],
+        *,
+        request_id: str | None = None,
+        system: str | None = None,
+        context: dict[str, Any] | None = None,
     ) -> AgentResult:
+        """Run the loop for one customer message.
+
+        ``system`` replaces the configured system prompt for this run (the Context Builder adds
+        rules, customer and KB articles); ``context`` is a summary of how it was built. Both are
+        stored on the run, so the trace shows exactly what the model was given.
+        """
+        config = self.config if system is None else self.config.model_copy(update={"system": system})
         run = AgentRun.objects.create(
             tenant=ctx.tenant,
             conversation=ctx.conversation,
@@ -154,8 +169,10 @@ class AgentLoop:
             max_steps=self.limits.max_steps,
             token_budget=self.limits.token_budget,
             input_messages=[m.model_dump(mode="json") for m in history],
+            system_prompt=config.system,
+            context=context or {},
         )
-        state = _RunState(tracer=RunTracer(run), messages=list(history))
+        state = _RunState(tracer=RunTracer(run), messages=list(history), config=config)
         started = self._clock()
         try:
             outcome = self._loop(ctx, state)
@@ -186,7 +203,7 @@ class AgentLoop:
 
             started = self._clock()
             try:
-                response = self.provider.complete(state.messages, specs, self.config)
+                response = self.provider.complete(state.messages, specs, state.config)
             except LLMError as error:
                 # The provider already retried (RetryingProvider); this is final for the run.
                 message = f"{type(error).__name__}: {error}"
