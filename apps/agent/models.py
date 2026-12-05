@@ -63,6 +63,8 @@ class AgentRun(TenantScopedModel):
     # Filled when the run finishes. Empty stop_reason = still running (or the process died).
     stop_reason = models.CharField(max_length=30, choices=StopReason, blank=True)
     error = models.TextField(blank=True)
+    # What the customer was shown (the model's answer or a fallback); replayed on a retried request.
+    reply = models.TextField(blank=True)
     llm_calls = models.PositiveSmallIntegerField(default=0)
     input_tokens = models.PositiveIntegerField(default=0)
     output_tokens = models.PositiveIntegerField(default=0)
