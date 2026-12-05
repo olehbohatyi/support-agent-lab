@@ -228,3 +228,9 @@ Anthropic specifics (per the current Claude API guidance):
 - `reply_contains` is a simple substring check ("10" for the minimum installment matches any "10"); the judge covers what substrings cannot.
 - 11 of 30 cases are German (the PRD asks for about a third); they were checked by a model, not a native speaker.
 - The cases depend on the seeded demo data and the KB texts; changing the seed or the articles can break cases, which `--check-refs` and the tests catch for references but not for facts.
+
+**Revised after the PR #10 review.**
+- `reply_contains` matches whole words or phrases, case-insensitive, so "paid" does not match "unpaid". `invoice-02` also lists "not paid", "unpaid" and "overdue" in `reply_excludes`. Number checks now carry their unit ("10 Euro", "60 days"), and the hotline accepts common spellings.
+- `meter-04` accepts only `final_answer`: a run that stops at the confirm question cannot also explain the 60-day limit.
+- Duplicate ids are reported with both line numbers. An anonymous case may not expect contract or invoice arguments.
+- The stop-reason list is checked against `AgentRun.StopReason` in a test (not a module-level assert), and a test checks that the strings `injection-03` must not leak really appear in the built prompt.

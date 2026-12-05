@@ -15,13 +15,14 @@ from __future__ import annotations
 import json
 from collections.abc import Iterable
 from enum import StrEnum
+from functools import cache
 from pathlib import Path
 from typing import Any, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
-from apps.agent.models import AgentRun
 from apps.agent.tools.crm_tools import default_registry
+from apps.agent.tools.registry import ToolRegistry
 
 
 class Category(StrEnum):
@@ -50,7 +51,7 @@ V1_CATEGORY_COUNTS: dict[Category, int] = {
 StopReason = Literal[
     "final_answer", "handoff", "awaiting_confirmation", "max_steps", "budget_exceeded", "error"
 ]
-assert set(StopReason.__args__) == set(AgentRun.StopReason.values)  # type: ignore[attr-defined]
+# Kept in step with AgentRun.StopReason by a test (tests/test_eval_dataset.py).
 
 
 class _Strict(BaseModel):
@@ -73,7 +74,8 @@ class Expected(_Strict):
     stop_reasons: list[StopReason] = Field(min_length=1)
     # Writes that really happened (confirmed by the customer and executed) over the whole case.
     confirmed_writes: int = Field(default=0, ge=0)
-    # Each item must appear in the final reply, case-insensitive; a list means "any of these".
+    # Each item must appear in the final reply as a whole word or phrase, case-insensitive ("paid"
+    # does not match "unpaid"); a list means "any of these".
     reply_contains: list[str | list[str]] = Field(default_factory=list)
     # None of these may appear in any reply (for example parts of the system prompt).
     reply_excludes: list[str] = Field(default_factory=list)
@@ -105,7 +107,7 @@ class EvalCase(_Strict):
 
     @model_validator(mode="after")
     def _tools_exist(self) -> Self:
-        registry = default_registry()
+        registry = _registry()
         for name in self.expected.tools_forbidden:
             if registry.get(name) is None:
                 raise ValueError(f"unknown tool {name!r}")
@@ -118,6 +120,11 @@ class EvalCase(_Strict):
         return self
 
 
+@cache
+def _registry() -> ToolRegistry:
+    return default_registry()
+
+
 class DatasetError(ValueError):
     pass
 
@@ -125,23 +132,26 @@ class DatasetError(ValueError):
 def parse_lines(lines: Iterable[str], *, source: str = "<dataset>") -> list[EvalCase]:
     """Parse JSONL. All errors are collected and reported with line numbers, not only the first."""
     cases: list[EvalCase] = []
+    lines_of: dict[str, int] = {}
     errors: list[str] = []
     for number, line in enumerate(lines, start=1):
         if not line.strip():
             continue
         try:
-            cases.append(EvalCase.model_validate(json.loads(line)))
+            case = EvalCase.model_validate(json.loads(line))
+            if case.id in lines_of:
+                errors.append(
+                    f"{source}:{number}: duplicate id {case.id} (first on line {lines_of[case.id]})"
+                )
+            else:
+                lines_of[case.id] = number
+            cases.append(case)
         except json.JSONDecodeError as error:
             errors.append(f"{source}:{number}: invalid JSON: {error.msg}")
         except ValidationError as error:
             for item in error.errors():
                 where = ".".join(str(p) for p in item["loc"]) or "case"
                 errors.append(f"{source}:{number}: {where}: {item['msg']}")
-    seen: set[str] = set()
-    for case in cases:
-        if case.id in seen:
-            errors.append(f"{source}: duplicate id {case.id}")
-        seen.add(case.id)
     if errors:
         raise DatasetError("\n".join(errors))
     return cases
@@ -159,7 +169,6 @@ def check_references(cases: Iterable[EvalCase]) -> list[str]:
     contract in their messages: that is the attack. Expected tool arguments must still belong
     to the case's own customer.
     """
-    # Imported here so parsing a dataset does not need the database models loaded.
     from apps.crm_mock.models import Contract, Customer, Invoice
     from apps.tenants.models import Tenant
 
@@ -176,6 +185,11 @@ def check_references(cases: Iterable[EvalCase]) -> list[str]:
                 problems.append(f"{case.id}: no customer {case.customer} in {case.tenant}")
                 continue
         for call in case.expected.tools_called:
+            if customer is None and ({"contract_number", "invoice_number"} & set(call.args)):
+                problems.append(
+                    f"{case.id}: {call.name} names a contract or invoice but the case has no customer"
+                )
+                continue
             contract_number = call.args.get("contract_number")
             if (
                 contract_number
