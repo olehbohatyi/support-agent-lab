@@ -167,3 +167,10 @@ Anthropic specifics (per the current Claude API guidance):
 - FTS misses compounds and separable verbs ("Gasgeruch" vs "Gas", "ich ziehe um" vs "Umzug"). The demo articles carry a keyword line for such cases; evals (B-09+) will show where retrieval fails.
 - Only the latest customer message is the search query, so a follow-up like "and in English?" finds nothing new; the earlier articles are no longer in the prompt.
 - Earlier turns beyond the window are dropped, not summarized (rolling summary is P1).
+
+**Revised after the PR #8 review.**
+- Article titles are HTML-escaped and any `<kb_article` / `</kb_article` inside an article is neutralized, so an article cannot close its own wrapper and pose as prompt text. Full injection hardening stays in B-08 (noted on OLE-58).
+- `load_kb --prune` refuses a directory with no `.md` files instead of deleting the tenant's whole knowledge base.
+- The token window bounds the **history only**. The system prompt adds the agent prompt, the rules and at most 3 x 1,500 characters of articles on top. Production would budget `system + history` together against the model's context window.
+- Not changed for P0: articles in the other language fill free top-k slots even at a low rank (a German customer may also get the English twin); a minimum rank or de-duplication by topic would save tokens.
+- Short follow-ups ("ja", "danke") are stop words and find no articles; a test pins this.
