@@ -83,6 +83,14 @@ curl -s -X POST localhost:8000/api/v1/conversations/1/messages \
   Reusing an id for a different message is a `409`. `status` is the conversation's current status, also on a replay.
 - One message per conversation is processed at a time; a second one sent meanwhile gets `409 conversation_busy`.
 - Messages are rate-limited per tenant (`AGENT_MESSAGE_RATE`, default `30/min`).
+- **Write tools need the customer's confirmation.** When the agent wants to change data (meter reading,
+  billing address), nothing is written yet: `stop_reason` is `awaiting_confirmation`, `status` is
+  `awaiting_confirmation`, and `reply` is a fixed question built from the change. Only an explicit yes as the
+  next message (`"Ja"`, `"Ja bitte"`, `"yes"`, `"ich bestätige"`) runs it; any other message cancels it.
+  A pending change expires after 30 minutes.
+- **Some messages go straight to a person**, without the model: asking for a human, legal matters, abuse
+  (German and English keywords; a tenant can add its own in `handoff_rules.keywords`). The response has
+  `stop_reason: "handoff"` and the conversation's `handoff_reason` says why.
 
 ### Read a conversation with its trace
 
