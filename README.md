@@ -24,6 +24,21 @@ Requires Docker, [uv](https://docs.astral.sh/uv/) and Python 3.14 (uv installs i
 Python 3.14 · Django 6.1 · Django REST Framework 3.18 · PostgreSQL 19 · pydantic 2 · httpx ·
 Anthropic SDK · pytest · ruff.
 
+## Knowledge base
+
+A tenant's FAQ is a folder of markdown files named `<name>.de.md` / `<name>.en.md`, each starting
+with a `# Title` line. The demo FAQ for both tenants is in `kb/` and `seed_demo` loads it.
+
+```bash
+uv run python manage.py load_kb stadtwerke-musterstadt kb/stadtwerke-musterstadt --prune
+```
+
+Search is Postgres full-text search (German and English stemming), no vector database.
+For each customer message the Context Builder puts the top 3 matching articles, the tenant's
+rules and the customer number into the system prompt, and keeps the newest part of the
+dialogue that fits a token estimate. The run stores the exact system prompt and which
+articles were shown.
+
 ## Chat API (v1)
 
 Every request carries the tenant's token: `Authorization: Bearer <token>`. Only a sha256 of the
