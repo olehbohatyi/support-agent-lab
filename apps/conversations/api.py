@@ -8,11 +8,13 @@ from __future__ import annotations
 
 from typing import Any
 
+from django.conf import settings
 from django.db.models import Prefetch
 from rest_framework import serializers, status
 from rest_framework.exceptions import NotFound
 from rest_framework.request import Request
 from rest_framework.response import Response
+from rest_framework.throttling import SimpleRateThrottle
 from rest_framework.views import APIView
 
 from apps.agent import service
@@ -127,7 +129,24 @@ class ConversationDetailView(APIView):
         )
 
 
+class TenantMessageRateThrottle(SimpleRateThrottle):
+    """Each message can cost model tokens: cap them per tenant (AGENT_MESSAGE_RATE, e.g. 30/min).
+
+    Counts live in Django's cache (per process with the default local-memory cache).
+    """
+
+    scope = "agent_messages"
+
+    def get_rate(self) -> str:
+        return settings.AGENT_MESSAGE_RATE
+
+    def get_cache_key(self, request: Request, view: APIView) -> str:
+        return self.cache_format % {"scope": self.scope, "ident": _tenant(request).pk}
+
+
 class MessagesView(APIView):
+    throttle_classes = [TenantMessageRateThrottle]
+
     def post(self, request: Request, conversation_id: int) -> Response:
         conversation = _get_conversation(request, conversation_id)
         data = MessageIn(data=request.data)
@@ -140,7 +159,12 @@ class MessagesView(APIView):
                 request_id=request.request_id,
                 client_request_id=request.client_request_id,
             )
-        except (service.ConversationNotOpenError, service.DuplicateRequestInProgressError) as error:
+        except (
+            service.ConversationNotOpenError,
+            service.ConversationBusyError,
+            service.DuplicateRequestInProgressError,
+            service.RequestIdReusedError,
+        ) as error:
             return _error(error, status.HTTP_409_CONFLICT)
         except service.AgentNotConfiguredError as error:
             return _error(error, status.HTTP_503_SERVICE_UNAVAILABLE)
@@ -149,6 +173,7 @@ class MessagesView(APIView):
                 "conversation_id": conversation.pk,
                 "reply": result.reply,
                 "stop_reason": result.stop_reason,
+                # The conversation's current status, also on a replay.
                 "status": result.conversation.status,
                 "run_id": result.run.pk,
                 "replayed": result.replayed,

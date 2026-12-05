@@ -116,6 +116,9 @@ REST_FRAMEWORK = {
     "UNAUTHENTICATED_USER": None,
 }
 
+# Per-tenant cap on chat messages (each can cost model tokens). DRF rate format: N/sec|min|hour|day.
+AGENT_MESSAGE_RATE = os.environ.get("AGENT_MESSAGE_RATE", "30/min")
+
 # LLM provider settings (used from B-03 on).
 ANTHROPIC_API_KEY = os.environ.get("ANTHROPIC_API_KEY", "")
 
