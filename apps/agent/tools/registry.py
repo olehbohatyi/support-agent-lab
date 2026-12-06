@@ -104,7 +104,7 @@ class Tool:
         return ToolSpec(
             name=self.name,
             description=self.description,
-            input_schema=_strict_schema(self.args_model),
+            input_schema=strict_schema(self.args_model),
             strict=True,
         )
 
@@ -135,7 +135,7 @@ def _strip_unsupported(node: Any) -> Any:
     return node
 
 
-def _strict_schema(model: type[BaseModel]) -> dict[str, Any]:
+def strict_schema(model: type[BaseModel]) -> dict[str, Any]:
     """JSON Schema for strict tool use: every property required, no extra properties,
     no constraint keywords the API would reject (they stay enforced by pydantic)."""
     schema = _strip_unsupported(model.model_json_schema())
