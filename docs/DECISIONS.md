@@ -261,3 +261,27 @@ Anthropic specifics (per the current Claude API guidance):
 - The reset runs `seed_demo()` per case. Fine for 30 cases; for a much larger dataset a cheaper per-case reset (only the rows the tools write) would pay off.
 - The reset touches every tenant's meter readings, and nothing stops a run against a shared database except the README warning. A guard (refuse unless the database is a demo one) is the first thing to add outside a local setup.
 - `git_dirty` is `None` when git is unavailable (for example in a container), so "unknown" is not reported as "clean".
+
+## ADR-013: LLM judge next to the checks, with a fixed rubric and a computed pass (B-11)
+
+**Context.** The deterministic checks (ADR-012) see tools, writes, hand-off and words in the reply. They can't see whether a reply states something that isn't true, sounds rude, or switches language. Those need judgement, but a judge is itself a model: noisy, biased and expensive.
+
+**Decision.**
+- **Four criteria, 1–5 each, with a one-sentence reason:** grounding, no invented facts, tone, language. The judge returns them through a strict `record_verdict` tool, validated by pydantic. A missing call or an out-of-range score is a judge error, not a guess.
+- **Pass is computed, not asked:** every criterion ≥ 3. The same scores always give the same verdict, and the threshold can change without re-running the judge.
+- **The judge sees the material, not the world.** Its input is the dialogue plus the tool results and KB articles the agent got in that case, rebuilt from the trace. Grounding means "supported by this material". `expected.notes` is given as the ideal outcome. All data is HTML-escaped inside tags, so a customer message can't close its block, and the prompt says to ignore instructions in the data.
+- **Configured apart from the agent:** `JudgeConfig(provider, model, prompt_version)` from CLI flags or `EVAL_JUDGE_*` env. The prompt is versioned in code (`JUDGE_PROMPTS`) and the run stores all three, so two runs are comparable only when their judge is the same.
+- **The judge does not gate.** Resolution rate and the run status stay deterministic. Judge scores are reported next to them (average per criterion, pass rate). A judge failure is stored on the case, and the run and the exit status are unaffected.
+- `provider_by_name` was split out of `build_provider`, so the judge builds a provider (with the same retry policy) without an `AgentConfig`.
+
+**Alternatives.**
+- Ask the judge for pass/fail directly: one more opinion, but it drifts between runs and hides why.
+- Pairwise comparison (A vs B per case): better for comparing two prompts and less sensitive to scale drift, but doubles the calls and doesn't give absolute scores. A good B-12 follow-up.
+- Let the judge decide resolution: makes the headline metric non-deterministic and as biased as the judge.
+- Free-text JSON instead of a tool: needs parsing and repair; strict tool use gives a schema-checked answer.
+
+**Consequences.**
+- One extra model call per case. Its tokens and cost are stored per case, apart from the agent's.
+- Scores are only as good as the judge. The README lists its limitations (length bias, self-preference, noise, attacker text). Calibration against manual ratings is P1.
+- On the fake provider the judge can't produce a verdict (echo returns text), so tests script it. Real scores need a real judge model.
+
