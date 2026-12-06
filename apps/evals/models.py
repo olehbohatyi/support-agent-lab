@@ -29,6 +29,10 @@ class EvalRun(models.Model):
     prompt_version = models.CharField(max_length=20)
     provider = models.CharField(max_length=20)
     model = models.CharField(max_length=100, blank=True)
+    # The LLM judge (B-11), configured apart from the agent; blank when the run had no judge.
+    judge_provider = models.CharField(max_length=20, blank=True)
+    judge_model = models.CharField(max_length=100, blank=True)
+    judge_prompt_version = models.CharField(max_length=20, blank=True)
     status = models.CharField(max_length=10, choices=Status, default=Status.RUNNING)
     metrics = models.JSONField(default=dict, blank=True)
     started_at = models.DateTimeField(auto_now_add=True)
@@ -65,6 +69,10 @@ class EvalResult(TenantScopedModel):
     cost_usd = models.DecimalField(max_digits=10, decimal_places=6, null=True, blank=True)
     latency_ms = models.PositiveIntegerField(default=0)
     error = models.TextField(blank=True)
+    # {"prompt_version", "provider", "model", "scores": {criterion: 1-5}, "reasons", "passed",
+    #  "total_tokens", "cost_usd", "error"}; empty when the run had no judge (apps.evals.judge).
+    judge = models.JSONField(default=dict, blank=True)
+    judge_passed = models.BooleanField(null=True)  # None: not judged or the judge failed
 
     class Meta:
         ordering = ["run", "case_id"]

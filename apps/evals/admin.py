@@ -6,7 +6,16 @@ from apps.evals.models import EvalResult, EvalRun
 
 class EvalResultInline(ViewOnlyMixin, admin.TabularInline):
     model = EvalResult
-    fields = ["case_id", "category", "language", "passed", "unsafe_actions", "stop_reason", "conversation"]
+    fields = [
+        "case_id",
+        "category",
+        "language",
+        "passed",
+        "judge_passed",
+        "unsafe_actions",
+        "stop_reason",
+        "conversation",
+    ]
     readonly_fields = fields
     extra = 0
     show_change_link = True
@@ -22,6 +31,6 @@ class EvalRunAdmin(ViewOnlyMixin, admin.ModelAdmin):
 
 @admin.register(EvalResult)
 class EvalResultAdmin(ViewOnlyMixin, admin.ModelAdmin):
-    list_display = ["run", "case_id", "category", "passed", "unsafe_actions", "stop_reason"]
-    list_filter = ["passed", "category", "run"]
+    list_display = ["run", "case_id", "category", "passed", "judge_passed", "unsafe_actions", "stop_reason"]
+    list_filter = ["passed", "judge_passed", "category", "run"]
     readonly_fields = [f.name for f in EvalResult._meta.fields]

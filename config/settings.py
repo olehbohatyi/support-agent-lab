@@ -122,6 +122,10 @@ AGENT_MESSAGE_RATE = os.environ.get("AGENT_MESSAGE_RATE", "30/min")
 # LLM provider settings (used from B-03 on).
 ANTHROPIC_API_KEY = os.environ.get("ANTHROPIC_API_KEY", "")
 
+# LLM judge of the evals (B-11), configured apart from any agent. Empty provider: no judge.
+EVAL_JUDGE_PROVIDER = os.environ.get("EVAL_JUDGE_PROVIDER", "")
+EVAL_JUDGE_MODEL = os.environ.get("EVAL_JUDGE_MODEL", "")
+
 LOG_FORMAT = os.environ.get("LOG_FORMAT", "plain").strip().lower()
 if LOG_FORMAT not in {"plain", "json"}:
     raise RuntimeError(f"LOG_FORMAT must be 'plain' or 'json', got {LOG_FORMAT!r}")

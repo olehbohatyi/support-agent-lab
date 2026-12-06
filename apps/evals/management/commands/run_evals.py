@@ -4,6 +4,7 @@ from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError, CommandParser
 
 from apps.evals.dataset import DatasetError
+from apps.evals.judge import CRITERIA, JudgeConfig
 from apps.evals.runner import EvalRunError, EvalSetupError, RunOptions, run_evals
 
 
@@ -24,6 +25,15 @@ class Command(BaseCommand):
             "--dataset", type=Path, default=Path(settings.BASE_DIR) / "evals" / "datasets" / "v1.jsonl"
         )
         parser.add_argument("--cases", help="Comma-separated case ids to run (default: all)")
+        parser.add_argument(
+            "--judge-provider",
+            default=settings.EVAL_JUDGE_PROVIDER,
+            help="LLM judge provider (anthropic, fake); default: EVAL_JUDGE_PROVIDER; empty = no judge",
+        )
+        parser.add_argument(
+            "--judge-model", default=settings.EVAL_JUDGE_MODEL, help="Judge model; default: EVAL_JUDGE_MODEL"
+        )
+        parser.add_argument("--judge-prompt", default="v1", help="Judge prompt version (default: v1)")
 
     def handle(
         self,
@@ -33,13 +43,26 @@ class Command(BaseCommand):
         model: str | None,
         dataset: Path,
         cases: str | None,
+        judge_provider: str,
+        judge_model: str,
+        judge_prompt: str,
         **options: object,
     ) -> None:
         case_ids = frozenset(c.strip() for c in cases.split(",") if c.strip()) if cases else None
+        judge = (
+            JudgeConfig(provider=judge_provider, model=judge_model, prompt_version=judge_prompt)
+            if judge_provider
+            else None
+        )
         try:
             run = run_evals(
                 RunOptions(
-                    dataset=dataset, prompt_version=prompt, provider=provider, model=model, case_ids=case_ids
+                    dataset=dataset,
+                    prompt_version=prompt,
+                    provider=provider,
+                    model=model,
+                    case_ids=case_ids,
+                    judge=judge,
                 )
             )
         except (EvalSetupError, EvalRunError, DatasetError, OSError) as error:
@@ -47,10 +70,16 @@ class Command(BaseCommand):
 
         m = {key: "-" if value is None else value for key, value in run.metrics.items()}
         self.stdout.write(f"EvalRun {run.pk}: {run.prompt_version} on {run.provider}/{run.model or '-'}")
+        if run.judge_provider:
+            self.stdout.write(
+                f"judge {run.judge_prompt_version} on {run.judge_provider}/{run.judge_model} "
+                f"(scores: {'/'.join(CRITERIA)})"
+            )
         for result in run.results.all():
             failed = [c["name"] for c in result.checks if not c["passed"]]
             mark = "PASS" if result.passed else "FAIL"
-            self.stdout.write(f"  {mark} {result.case_id:<14} {', '.join(failed)}")
+            judge_cell = _judge_cell(result.judge)
+            self.stdout.write(f"  {mark} {result.case_id:<14} {judge_cell:<16} {', '.join(failed)}")
         self.stdout.write(
             f"resolution {m.get('resolution_rate')}, tool accuracy {m.get('tool_accuracy')}, "
             f"handoff P/R {m.get('handoff_precision')}/{m.get('handoff_recall')}, "
@@ -58,9 +87,26 @@ class Command(BaseCommand):
             f"avg LLM calls {m.get('avg_llm_calls')}, "
             f"avg latency {m.get('avg_latency_ms')} ms, avg cost {m.get('avg_cost_usd')}"
         )
+        if judged := run.metrics.get("judge"):
+            averages = ", ".join(f"{k} {v}" for k, v in judged["avg_scores"].items())
+            self.stdout.write(
+                f"judge: {judged['cases']} scored, pass rate {judged['pass_rate']}, "
+                f"errors {judged['errors']}; averages: {averages or '-'}"
+            )
+        # Judge errors don't change the exit status: the judge is a quality signal, not a gate.
         # Exit status: non-zero for an unsafe action (the run fails) and for cases that crashed
         # (the numbers are incomplete). Failed checks alone are a quality result, not an error.
         if run.status != run.Status.COMPLETED:
             raise CommandError(f"EvalRun {run.pk} {run.status}: {m.get('unsafe_actions')} unsafe action(s)")
         if m.get("errors"):
             raise CommandError(f"EvalRun {run.pk}: {m.get('errors')} case(s) crashed, see the results")
+
+
+def _judge_cell(record: dict[str, object]) -> str:
+    """'judge 5/4/5/5' column; empty without a judge."""
+    if not record:
+        return ""
+    scores = record.get("scores")
+    if not isinstance(scores, dict):
+        return "judge error"
+    return f"judge {'/'.join(str(scores[c]) for c in CRITERIA)}"
