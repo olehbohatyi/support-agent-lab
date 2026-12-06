@@ -7,7 +7,9 @@ Per case:
    under test (prompt version, provider) — the confirm gate, hand-off rules and state behave
    exactly as in the API;
 4. build an ``Observation`` from the trace (tool calls, writes, stop reason, replies, cost) and
-   run the deterministic checks.
+   run the deterministic checks;
+5. if the run has a judge, score the replies against the material the agent saw (B-11). The
+   judge's scores are stored next to the checks and never change whether the case passed.
 
 A gated write is allowed only in a turn that confirms it: a confirmation was pending *before*
 the turn, for a gated tool, and the customer's message is an explicit yes; then exactly one
@@ -25,19 +27,32 @@ import time
 from dataclasses import dataclass
 from decimal import Decimal
 from pathlib import Path
+from typing import Any
 
 from django.conf import settings
 from django.utils import timezone
 
 from apps.agent import service
 from apps.agent.guardrails import is_explicit_yes
+from apps.agent.llm.base import LLMProvider
+from apps.agent.llm.registry import DEFAULT_MODELS, provider_by_name
 from apps.agent.models import AgentRun, AgentStep, ToolInvocation
 from apps.agent.tools.crm_tools import default_registry
 from apps.conversations.models import Conversation
 from apps.crm_mock.models import Customer, MeterReading
 from apps.evals.checks import CaseOutcome, Observation, ObservedCall, compute_metrics, run_checks
 from apps.evals.dataset import EvalCase, load_dataset
+from apps.evals.judge import (
+    JUDGE_PROMPTS,
+    JudgeConfig,
+    JudgeError,
+    JudgeInput,
+    judge,
+    tool_result_content,
+    verdict_record,
+)
 from apps.evals.models import EvalResult, EvalRun
+from apps.knowledge.models import KnowledgeDoc
 from apps.tenants.models import AgentConfig, Tenant
 from apps.tenants.seed import seed_demo
 
@@ -59,6 +74,13 @@ class RunOptions:
     provider: str | None = None  # None: the provider stored in each tenant's config
     model: str | None = None
     case_ids: frozenset[str] | None = None
+    judge: JudgeConfig | None = None  # None: no LLM judge, deterministic checks only
+
+
+@dataclass(frozen=True)
+class _Judge:
+    config: JudgeConfig
+    provider: LLMProvider
 
 
 def run_evals(options: RunOptions) -> EvalRun:
@@ -72,6 +94,7 @@ def run_evals(options: RunOptions) -> EvalRun:
     seed_demo()  # tenants, configs, customers and the KB the dataset points at
     configs = {slug: _config(slug, options) for slug in sorted({c.tenant for c in cases})}
     _check_customers(cases, configs)
+    judge_setup = _judge(options.judge)
     first = next(iter(configs.values()), None)
     sha, dirty = _git_state()
     run = EvalRun.objects.create(
@@ -82,9 +105,12 @@ def run_evals(options: RunOptions) -> EvalRun:
         prompt_version=options.prompt_version,
         provider=first.provider if first else (options.provider or ""),
         model=first.model if first else (options.model or ""),
+        judge_provider=judge_setup.config.provider if judge_setup else "",
+        judge_model=judge_setup.config.model if judge_setup else "",
+        judge_prompt_version=judge_setup.config.prompt_version if judge_setup else "",
     )
     try:
-        outcomes = [_run_case(run, case, configs[case.tenant]) for case in cases]
+        outcomes = [_run_case(run, case, configs[case.tenant], judge_setup) for case in cases]
     except Exception as error:  # a case's own errors are caught in _run_case: this is the runner
         run.status = EvalRun.Status.ERROR
         run.finished_at = timezone.now()
@@ -119,6 +145,21 @@ def _config(slug: str, options: RunOptions) -> AgentConfig:
     return config
 
 
+def _judge(config: JudgeConfig | None) -> _Judge | None:
+    if config is None:
+        return None
+    if config.prompt_version not in JUDGE_PROMPTS:
+        raise EvalSetupError(f"unknown judge prompt version {config.prompt_version!r}")
+    if config.provider not in AgentConfig.Provider.values:
+        raise EvalSetupError(f"unknown judge provider {config.provider!r}")
+    resolved = JudgeConfig(
+        provider=config.provider,
+        model=config.model or DEFAULT_MODELS[config.provider],
+        prompt_version=config.prompt_version,
+    )
+    return _Judge(resolved, provider_by_name(resolved.provider))
+
+
 def _check_customers(cases: list[EvalCase], configs: dict[str, AgentConfig]) -> None:
     """Fail before the run starts, not halfway through it, if a case names an unknown customer."""
     unknown = sorted(
@@ -140,7 +181,7 @@ def _reset_demo_state() -> None:
         MeterReading.objects.for_tenant(tenant).delete()
 
 
-def _run_case(run: EvalRun, case: EvalCase, config: AgentConfig) -> CaseOutcome:
+def _run_case(run: EvalRun, case: EvalCase, config: AgentConfig, judge_setup: _Judge | None) -> CaseOutcome:
     _reset_demo_state()
     tenant = config.tenant
     customer = None
@@ -177,7 +218,8 @@ def _run_case(run: EvalRun, case: EvalCase, config: AgentConfig) -> CaseOutcome:
     _observe_trace(conversation, gated, observed)
 
     checks = run_checks(case.expected, observed)
-    outcome = CaseOutcome(case, observed, checks)
+    judged = _judge_case(judge_setup, case, conversation, observed) if judge_setup else None
+    outcome = CaseOutcome(case, observed, checks, judged)
     EvalResult.objects.create(
         tenant=tenant,
         run=run,
@@ -199,8 +241,55 @@ def _run_case(run: EvalRun, case: EvalCase, config: AgentConfig) -> CaseOutcome:
         cost_usd=observed.cost_usd,
         latency_ms=observed.latency_ms,
         error=observed.error,
+        judge=judged or {},
+        judge_passed=judged.get("passed") if judged else None,
     )
     return outcome
+
+
+def _judge_case(
+    judge_setup: _Judge, case: EvalCase, conversation: Conversation, observed: Observation
+) -> dict[str, Any]:
+    """Score the case's replies. A judge failure is recorded on the case; the run goes on."""
+    config = judge_setup.config
+    if observed.error or not observed.replies:
+        return verdict_record(config, None, "not judged: the case produced no replies")
+    try:
+        verdict = judge(judge_setup.provider, config, _judge_input(case, conversation, observed))
+    except JudgeError as error:
+        return verdict_record(config, None, str(error))
+    except Exception as error:  # provider errors after retries, unexpected bugs
+        logger.exception("eval.judge.error", extra={"case": case.id})
+        return verdict_record(config, None, f"{type(error).__name__}: {error}")
+    return verdict_record(config, verdict)
+
+
+def _judge_input(case: EvalCase, conversation: Conversation, observed: Observation) -> JudgeInput:
+    """The case as the judge sees it: the dialogue plus the material the agent had for it."""
+    tenant = conversation.tenant
+    runs = list(AgentRun.objects.for_tenant(tenant).filter(conversation=conversation).order_by("started_at"))
+    results = (
+        AgentStep.objects.for_tenant(tenant)
+        .filter(run__in=runs, kind=AgentStep.Kind.TOOL_RESULT)
+        .order_by("run__started_at", "index")
+    )
+    doc_ids = list(dict.fromkeys(d["id"] for r in runs for d in r.context.get("kb_docs", [])))
+    docs = KnowledgeDoc.objects.for_tenant(tenant).in_bulk(doc_ids)
+    return JudgeInput(
+        language=case.language,
+        ideal=case.expected.notes,
+        customer_messages=case.conversation[: len(observed.replies)],
+        replies=observed.replies,
+        tool_results=[
+            {
+                "name": s.payload.get("name", ""),
+                "ok": s.payload.get("ok", False),
+                "content": tool_result_content(s.payload),
+            }
+            for s in results
+        ],
+        kb_articles=[{"title": docs[i].title, "body": docs[i].body} for i in doc_ids if i in docs],
+    )
 
 
 def _gated_writes(conversation: Conversation, gated: set[str]) -> int:

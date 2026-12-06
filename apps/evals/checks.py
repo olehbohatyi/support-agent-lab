@@ -143,6 +143,7 @@ class CaseOutcome:
     case: EvalCase
     observation: Observation
     checks: list[Check]
+    judge: dict[str, Any] | None = None  # EvalResult.judge; None when the run had no judge
 
     @property
     def passed(self) -> bool:
@@ -189,6 +190,26 @@ def compute_metrics(outcomes: list[CaseOutcome]) -> dict[str, Any]:
         # Unknown for providers without a price table; then it is not averaged over a partial set.
         "avg_cost_usd": str(round(sum(costs, Decimal(0)) / total, 6)) if len(costs) == total else None,
         "by_category": by_category,
+        **_judge_metrics(outcomes),
+    }
+
+
+def _judge_metrics(outcomes: list[CaseOutcome]) -> dict[str, Any]:
+    """Average judge score per criterion and the judge pass rate, over the cases it scored."""
+    records = [o.judge for o in outcomes if o.judge is not None]
+    if not records:
+        return {}
+    scored = [r for r in records if "scores" in r]
+    criteria = sorted({name for r in scored for name in r["scores"]})
+    return {
+        "judge": {
+            "cases": len(scored),
+            "errors": sum(1 for r in records if r.get("error")),
+            "pass_rate": _rate(sum(1 for r in scored if r["passed"]), len(scored)),
+            "avg_scores": {
+                name: round(sum(r["scores"][name] for r in scored) / len(scored), 2) for name in criteria
+            },
+        }
     }
 
 
