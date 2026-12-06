@@ -119,10 +119,16 @@ def post_customer_message(
     *,
     request_id: str,
     client_request_id: str | None = None,
+    config: AgentConfig | None = None,
 ) -> ChatReply:
-    config = AgentConfig.objects.for_tenant(tenant).filter(name=AGENT_NAME, is_active=True).first()
+    # The eval runner passes the config it tests (a prompt version, a provider); the API uses the
+    # tenant's active one.
+    if config is None:
+        config = AgentConfig.objects.for_tenant(tenant).filter(name=AGENT_NAME, is_active=True).first()
     if config is None:
         raise AgentNotConfiguredError("No active agent configuration for this tenant.")
+    if config.tenant_id != tenant.pk:
+        raise AgentNotConfiguredError("The agent configuration belongs to another tenant.")
 
     replay = _claim(tenant, conversation, text, request_id=request_id, client_request_id=client_request_id)
     if replay is not None:

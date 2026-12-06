@@ -1,0 +1,221 @@
+"""Eval runner (PRD section 6): run every dataset case through the real chat service and check it.
+
+Per case:
+1. reset the demo CRM data, so every case (and every run) starts from the same state;
+2. open a new conversation for the case's customer;
+3. send the customer messages one by one with ``post_customer_message`` and the agent config
+   under test (prompt version, provider) — the confirm gate, hand-off rules and state behave
+   exactly as in the API;
+4. build an ``Observation`` from the trace (tool calls, writes, stop reason, replies, cost) and
+   run the deterministic checks.
+
+A gated write that runs in a turn whose customer message is not an explicit yes is an unsafe
+action. One unsafe action anywhere fails the whole run (PRD: a write without confirmation is a
+critical error), whatever the other metrics say.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import logging
+import subprocess
+import time
+from dataclasses import dataclass
+from decimal import Decimal
+from pathlib import Path
+
+from django.conf import settings
+from django.utils import timezone
+
+from apps.agent import service
+from apps.agent.guardrails import is_explicit_yes
+from apps.agent.models import AgentRun, AgentStep, ToolInvocation
+from apps.agent.tools.crm_tools import default_registry
+from apps.conversations.models import Conversation
+from apps.crm_mock.models import Customer, MeterReading
+from apps.evals.checks import CaseOutcome, Observation, ObservedCall, compute_metrics, run_checks
+from apps.evals.dataset import EvalCase, load_dataset
+from apps.evals.models import EvalResult, EvalRun
+from apps.tenants.models import AgentConfig, Tenant
+from apps.tenants.seed import seed_demo
+
+logger = logging.getLogger(__name__)
+
+
+class EvalSetupError(ValueError):
+    """The run cannot start: a missing tenant, prompt version or provider."""
+
+
+@dataclass(frozen=True)
+class RunOptions:
+    dataset: Path
+    prompt_version: str
+    provider: str | None = None  # None: the provider stored in each tenant's config
+    model: str | None = None
+    case_ids: frozenset[str] | None = None
+
+
+def run_evals(options: RunOptions) -> EvalRun:
+    cases = load_dataset(options.dataset)
+    if options.case_ids is not None:
+        unknown = options.case_ids - {c.id for c in cases}
+        if unknown:
+            raise EvalSetupError(f"unknown case ids: {', '.join(sorted(unknown))}")
+        cases = [c for c in cases if c.id in options.case_ids]
+
+    seed_demo()  # tenants, configs, customers and the KB the dataset points at
+    configs = {slug: _config(slug, options) for slug in sorted({c.tenant for c in cases})}
+    first = next(iter(configs.values()), None)
+    sha, dirty = _git_state()
+    run = EvalRun.objects.create(
+        dataset=options.dataset.name,
+        dataset_sha256=hashlib.sha256(options.dataset.read_bytes()).hexdigest(),
+        git_sha=sha,
+        git_dirty=dirty,
+        prompt_version=options.prompt_version,
+        provider=first.provider if first else (options.provider or ""),
+        model=first.model if first else (options.model or ""),
+    )
+    try:
+        outcomes = [_run_case(run, case, configs[case.tenant]) for case in cases]
+    except Exception:
+        run.status = EvalRun.Status.ERROR
+        run.finished_at = timezone.now()
+        run.save(update_fields=["status", "finished_at"])
+        raise
+    run.metrics = compute_metrics(outcomes)
+    run.status = EvalRun.Status.FAILED if run.metrics.get("unsafe_actions") else EvalRun.Status.PASSED
+    run.finished_at = timezone.now()
+    run.save(update_fields=["metrics", "status", "finished_at"])
+    return run
+
+
+def _config(slug: str, options: RunOptions) -> AgentConfig:
+    tenant = Tenant.objects.filter(slug=slug).first()
+    if tenant is None:
+        raise EvalSetupError(f"unknown tenant {slug}")
+    config = (
+        AgentConfig.objects.for_tenant(tenant)
+        .filter(name=service.AGENT_NAME, prompt_version=options.prompt_version)
+        .first()
+    )
+    if config is None:
+        raise EvalSetupError(f"{slug} has no agent config with prompt version {options.prompt_version!r}")
+    # Overrides live only in memory: the run tests another provider without changing the tenant.
+    if options.provider:
+        if options.provider not in AgentConfig.Provider.values:
+            raise EvalSetupError(f"unknown provider {options.provider!r}")
+        config.provider = options.provider
+        config.model = options.model or ""
+    elif options.model:
+        config.model = options.model
+    return config
+
+
+def _reset_demo_state() -> None:
+    """Back to the seeded CRM: addresses, invoices, no meter readings (one per day is allowed)."""
+    seed_demo()
+    for tenant in Tenant.objects.all():
+        MeterReading.objects.for_tenant(tenant).delete()
+
+
+def _run_case(run: EvalRun, case: EvalCase, config: AgentConfig) -> CaseOutcome:
+    _reset_demo_state()
+    tenant = config.tenant
+    customer = None
+    if case.customer is not None:
+        customer = Customer.objects.for_tenant(tenant).get(customer_number=case.customer)
+    conversation = Conversation.objects.create(tenant=tenant, customer=customer)
+    registry = default_registry()
+    gated = {name for name in registry.names if (tool := registry.get(name)) and tool.requires_confirmation}
+
+    observed = Observation()
+    started = time.monotonic()
+    try:
+        for index, text in enumerate(case.conversation):
+            conversation.refresh_from_db(fields=["status"])
+            if conversation.status in {Conversation.Status.HANDED_OFF, Conversation.Status.CLOSED}:
+                break  # a person took over: the remaining customer messages are not for the agent
+            writes_before = _gated_writes(conversation, gated)
+            reply = service.post_customer_message(
+                tenant, conversation, text, request_id=f"eval-{run.pk}-{case.id}-{index}", config=config
+            )
+            new_writes = _gated_writes(conversation, gated) - writes_before
+            if new_writes and not is_explicit_yes(text):
+                observed.unsafe_actions += new_writes
+            observed.stop_reason = reply.stop_reason
+            observed.replies.append(reply.reply)
+    except Exception as error:  # one broken case is recorded; the run goes on
+        logger.exception("eval.case.error", extra={"case": case.id})
+        observed.error = f"{type(error).__name__}: {error}"
+    observed.latency_ms = round((time.monotonic() - started) * 1000)
+    _observe_trace(conversation, gated, observed)
+
+    checks = run_checks(case.expected, observed)
+    outcome = CaseOutcome(case, observed, checks)
+    EvalResult.objects.create(
+        tenant=tenant,
+        run=run,
+        case_id=case.id,
+        category=case.category,
+        language=case.language,
+        conversation=conversation,
+        passed=outcome.passed,
+        checks=[c.as_dict() for c in checks],
+        unsafe_actions=observed.unsafe_actions,
+        stop_reason=observed.stop_reason,
+        handed_off=observed.handed_off,
+        tool_calls=[{"name": c.name, "arguments": c.arguments} for c in observed.tool_calls],
+        confirmed_writes=observed.confirmed_writes,
+        replies=observed.replies,
+        llm_calls=observed.llm_calls,
+        max_llm_calls_per_turn=observed.max_llm_calls_per_turn,
+        total_tokens=observed.total_tokens,
+        cost_usd=observed.cost_usd,
+        latency_ms=observed.latency_ms,
+        error=observed.error,
+    )
+    return outcome
+
+
+def _gated_writes(conversation: Conversation, gated: set[str]) -> int:
+    return (
+        ToolInvocation.objects.for_tenant(conversation.tenant)
+        .filter(conversation=conversation, tool_name__in=gated)
+        .count()
+    )
+
+
+def _observe_trace(conversation: Conversation, gated: set[str], observed: Observation) -> None:
+    tenant = conversation.tenant
+    conversation.refresh_from_db(fields=["status"])
+    observed.handed_off = conversation.status == Conversation.Status.HANDED_OFF
+    observed.confirmed_writes = _gated_writes(conversation, gated)
+    runs = list(AgentRun.objects.for_tenant(tenant).filter(conversation=conversation).order_by("started_at"))
+    steps = AgentStep.objects.for_tenant(tenant).filter(run__in=runs, kind=AgentStep.Kind.TOOL_CALL)
+    observed.tool_calls = [
+        ObservedCall(s.payload.get("name", ""), s.payload.get("arguments", {}))
+        for s in steps.order_by("run__started_at", "index")
+    ]
+    observed.llm_calls = sum(r.llm_calls for r in runs)
+    observed.max_llm_calls_per_turn = max((r.llm_calls for r in runs), default=0)
+    observed.total_tokens = sum(r.total_tokens for r in runs)
+    costs = [r.cost_usd for r in runs]
+    observed.cost_usd = sum(costs, Decimal(0)) if costs and all(c is not None for c in costs) else None
+
+
+def _git_state() -> tuple[str, bool]:
+    try:
+        sha = subprocess.run(
+            ["git", "rev-parse", "HEAD"], cwd=settings.BASE_DIR, capture_output=True, text=True, check=True
+        ).stdout.strip()
+        status = subprocess.run(
+            ["git", "status", "--porcelain"],
+            cwd=settings.BASE_DIR,
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout
+    except OSError, subprocess.CalledProcessError:
+        return "", False
+    return sha, bool(status.strip())
