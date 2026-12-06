@@ -98,7 +98,9 @@ The judge is configured apart from the agent (`--judge-provider`, `--judge-model
 compared. Its prompt is versioned (`--judge-prompt v1`, `apps/evals/judge.py`). Scores, one-sentence
 reasons and the judge's own tokens and cost go to `EvalResult.judge`. The run gets the average score per
 criterion and the judge pass rate. **The judge never changes whether a case passes**: the resolution rate
-stays deterministic, and a judge failure is recorded on the case without stopping the run.
+stays deterministic, and a judge failure is recorded on the case without stopping the run. A case that
+crashed or sent nothing is `skipped`, not counted as a judge error. The judge's own total cost is reported
+apart from the agent's.
 
 Limitations of the judge, to keep in mind when reading its scores:
 - **Bias toward longer answers.** Judges tend to rate long, thorough-sounding replies higher. The prompt
@@ -111,6 +113,10 @@ Limitations of the judge, to keep in mind when reading its scores:
   case; a claim that is true but not in that material counts as unsupported.
 - **It reads attacker text.** Injection cases are shown to the judge too. Data is escaped and wrapped in
   tags and the prompt says to ignore instructions in it, but a judge can still be swayed.
+- **Anchored by the case author.** The judge gets the case's `notes` as the ideal outcome, so it can
+  favour replies worded like the author's idea of a good answer over other correct ones.
+- **No temperature control.** The gateway has no temperature setting and current models reject a forced
+  tool choice, so the judge may occasionally answer without its verdict tool; that is a judge error.
 - **Not calibrated yet.** Agreement with human ratings is not measured (planned as P1: manual ratings on
   10 cases). Until then the judge is a second opinion next to the checks, not ground truth.
 
