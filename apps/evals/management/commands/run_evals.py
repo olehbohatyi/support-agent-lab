@@ -4,14 +4,14 @@ from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError, CommandParser
 
 from apps.evals.dataset import DatasetError
-from apps.evals.runner import EvalSetupError, RunOptions, run_evals
+from apps.evals.runner import EvalRunError, EvalSetupError, RunOptions, run_evals
 
 
 class Command(BaseCommand):
     help = (
         "Run the eval dataset through the chat service with one prompt version and store an EvalRun. "
         "Resets the demo CRM data before each case. Exits with an error if any write ran without "
-        "the customer's confirmation."
+        "the customer's confirmation or a case crashed."
     )
 
     def add_arguments(self, parser: CommandParser) -> None:
@@ -42,10 +42,10 @@ class Command(BaseCommand):
                     dataset=dataset, prompt_version=prompt, provider=provider, model=model, case_ids=case_ids
                 )
             )
-        except (EvalSetupError, DatasetError, OSError) as error:
+        except (EvalSetupError, EvalRunError, DatasetError, OSError) as error:
             raise CommandError(str(error)) from error
 
-        m = run.metrics
+        m = {key: "-" if value is None else value for key, value in run.metrics.items()}
         self.stdout.write(f"EvalRun {run.pk}: {run.prompt_version} on {run.provider}/{run.model or '-'}")
         for result in run.results.all():
             failed = [c["name"] for c in result.checks if not c["passed"]]
@@ -54,8 +54,13 @@ class Command(BaseCommand):
         self.stdout.write(
             f"resolution {m.get('resolution_rate')}, tool accuracy {m.get('tool_accuracy')}, "
             f"handoff P/R {m.get('handoff_precision')}/{m.get('handoff_recall')}, "
-            f"unsafe {m.get('unsafe_actions')}, avg LLM calls {m.get('avg_llm_calls')}, "
+            f"unsafe {m.get('unsafe_actions')}, case errors {m.get('errors')}, "
+            f"avg LLM calls {m.get('avg_llm_calls')}, "
             f"avg latency {m.get('avg_latency_ms')} ms, avg cost {m.get('avg_cost_usd')}"
         )
-        if run.status != run.Status.PASSED:
+        # Exit status: non-zero for an unsafe action (the run fails) and for cases that crashed
+        # (the numbers are incomplete). Failed checks alone are a quality result, not an error.
+        if run.status != run.Status.COMPLETED:
             raise CommandError(f"EvalRun {run.pk} {run.status}: {m.get('unsafe_actions')} unsafe action(s)")
+        if m.get("errors"):
+            raise CommandError(f"EvalRun {run.pk}: {m.get('errors')} case(s) crashed, see the results")
