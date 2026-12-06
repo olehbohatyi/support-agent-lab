@@ -18,7 +18,12 @@ class UnknownProviderError(ValueError):
 
 
 def build_provider(config: AgentConfig, *, retry_policy: RetryPolicy | None = None) -> LLMProvider:
-    match config.provider:
+    return provider_by_name(config.provider, retry_policy=retry_policy)
+
+
+def provider_by_name(name: str, *, retry_policy: RetryPolicy | None = None) -> LLMProvider:
+    """A provider without an AgentConfig: the eval judge (B-11) is configured on its own."""
+    match name:
         case AgentConfig.Provider.FAKE:
             inner: LLMProvider = FakeProvider()
         case AgentConfig.Provider.ANTHROPIC:
