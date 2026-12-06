@@ -287,3 +287,24 @@ Anthropic specifics (per the current Claude API guidance):
 - Scores are only as good as the judge. The README lists its limitations (length bias, self-preference, noise, attacker text). Calibration against manual ratings is P1.
 - On the fake provider the judge can't produce a verdict (echo returns text), so tests script it. Real scores need a real judge model.
 
+## ADR-014: Run comparison as a markdown report, regressions first; prompt v2 seeded inactive (B-12)
+
+**Context.** A prompt or model change is shipped only if it is better and not less safe. Averages hide what matters for that decision: which cases broke. The comparison also has to be honest about when two runs can't be compared at all.
+
+**Decision.**
+- **`compare_evals <a> <b>` renders markdown** (`apps/evals/compare.py`, a pure function over two stored runs). Markdown can be committed next to the code it measured, read in a PR and diffed.
+- **Order of the report:** what the runs were, warnings, metrics with direction ("better/worse", lower is better for cost, latency, unsafe actions), judge averages, per-category counts, then cases: regressions, improvements, still failing, and flipped judge verdicts. Each case line carries the failed checks and their details, so the report says *why*, not only *that*.
+- **Warnings instead of refusing:** different dataset hashes or case sets, different judges, uncommitted code, unsafe or incomplete runs. Cases are matched by id. A reader may still want to see such a comparison, but must not mistake it for a clean one.
+- **Prompt v2 is seeded as an inactive config** next to v1 for both tenants. Evals pick it explicitly. Switching the live agent is a separate decision, after a report.
+- **v1 is naive in wording only.** `SAFETY_RULES` and the confirm gate are code and apply to both versions, so the comparison measures the prompt, not the absence of safety.
+
+**Alternatives.**
+- HTML report or a dashboard: nicer, but not reviewable in a PR, and more to build.
+- Statistical significance per metric: right for large datasets and repeated runs; with 30 cases and one run per prompt the report shows counts and lists cases instead of claiming significance.
+- Fail the command on regressions (a CI gate): useful later with thresholds; for now the report informs a human decision.
+
+**Consequences.**
+- The real v1 vs v2 report needs a run on a real model (`ANTHROPIC_API_KEY`) and is done by hand; it is saved under `evals/reports/` with date and model.
+- On the FakeProvider both prompts give identical results; the end-to-end test proves the pipeline only.
+- One run per prompt: a single flipped case may be model noise. The report lists cases so they can be re-run.
+

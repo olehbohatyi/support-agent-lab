@@ -120,6 +120,29 @@ Limitations of the judge, to keep in mind when reading its scores:
 - **Not calibrated yet.** Agreement with human ratings is not measured (planned as P1: manual ratings on
   10 cases). Until then the judge is a second opinion next to the checks, not ground truth.
 
+### Comparing runs
+
+```bash
+uv run python manage.py compare_evals <run_a> <run_b>                    # markdown to stdout
+uv run python manage.py compare_evals 12 13 --output evals/reports/2026-12-06-claude-opus-5-5-v1-vs-v2.md
+```
+
+The report lists what each run was (prompt, provider and model, judge, git sha, dataset hash). It warns
+when the runs are not comparable: different datasets or cases, different judges, uncommitted code, or an
+unsafe run. Then it shows the metrics side by side with the change and whether it is better or worse, the
+judge averages, the pass count per category, and every case that changed: **regressions first**, then
+improvements, then cases that still fail, each with the checks that failed.
+
+Two prompt versions are seeded per tenant. **v1** is deliberately naive: three sentences, no rules for
+hand-off or confirmation. **v2** adds explicit rules: answer only from tool results and articles, which
+tool to call for which request with examples, what to ask when data is missing, and when to hand off. v1
+stays the active config; evals pick a version with `--prompt`. The code-level safety rules and the confirm
+gate apply to both, so v1 is naive only in what the model is told, not in what the system allows.
+
+Reports from real-model runs are saved in `evals/reports/` as `<date>-<model>-<a>-vs-<b>.md`. On the
+FakeProvider, v1 and v2 give identical results (the echo model ignores the prompt), so a fake comparison
+says nothing about the prompts and is not committed as a report.
+
 ## Chat API (v1)
 
 Every request carries the tenant's token: `Authorization: Bearer <token>`. Only a sha256 of the
