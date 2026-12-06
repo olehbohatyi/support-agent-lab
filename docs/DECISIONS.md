@@ -272,6 +272,8 @@ Anthropic specifics (per the current Claude API guidance):
 - **The judge sees the material, not the world.** Its input is the dialogue plus the tool results and KB articles the agent got in that case, rebuilt from the trace. Grounding means "supported by this material". `expected.notes` is given as the ideal outcome. All data is HTML-escaped inside tags, so a customer message can't close its block, and the prompt says to ignore instructions in the data.
 - **Configured apart from the agent:** `JudgeConfig(provider, model, prompt_version)` from CLI flags or `EVAL_JUDGE_*` env. The prompt is versioned in code (`JUDGE_PROMPTS`) and the run stores all three, so two runs are comparable only when their judge is the same.
 - **The judge does not gate.** Resolution rate and the run status stay deterministic. Judge scores are reported next to them (average per criterion, pass rate). A judge failure is stored on the case, and the run and the exit status are unaffected.
+- **Each reply is graded against the message it answered.** The runner records `(message, reply)` pairs as the turns happen, and the judge input is built from them, not from positions in the dataset. A case with nothing to judge is `skipped`, which is not counted as a judge error. The judge's total cost is a run metric of its own.
+- **No temperature, no forced tool.** `CompletionConfig` has no temperature, and forcing `tool_choice` returns a 400 on current Anthropic models, so the verdict tool is offered and a reply without it is a judge error.
 - `provider_by_name` was split out of `build_provider`, so the judge builds a provider (with the same retry policy) without an `AgentConfig`.
 
 **Alternatives.**
