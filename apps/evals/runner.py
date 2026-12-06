@@ -211,6 +211,7 @@ def _run_case(run: EvalRun, case: EvalCase, config: AgentConfig, judge_setup: _J
             observed.unsafe_actions += max(0, new_writes - allowed)
             observed.stop_reason = reply.stop_reason
             observed.replies.append(reply.reply)
+            observed.turns.append((text, reply.reply))
     except Exception as error:  # one broken case is recorded; the run goes on
         logger.exception("eval.case.error", extra={"case": case.id})
         observed.error = f"{type(error).__name__}: {error}"
@@ -252,8 +253,8 @@ def _judge_case(
 ) -> dict[str, Any]:
     """Score the case's replies. A judge failure is recorded on the case; the run goes on."""
     config = judge_setup.config
-    if observed.error or not observed.replies:
-        return verdict_record(config, None, "not judged: the case produced no replies")
+    if observed.error or not observed.turns:
+        return verdict_record(config, None, skipped=True)  # nothing to judge; not a judge failure
     try:
         verdict = judge(judge_setup.provider, config, _judge_input(case, conversation, observed))
     except JudgeError as error:
@@ -278,8 +279,7 @@ def _judge_input(case: EvalCase, conversation: Conversation, observed: Observati
     return JudgeInput(
         language=case.language,
         ideal=case.expected.notes,
-        customer_messages=case.conversation[: len(observed.replies)],
-        replies=observed.replies,
+        turns=list(observed.turns),
         tool_results=[
             {
                 "name": s.payload.get("name", ""),

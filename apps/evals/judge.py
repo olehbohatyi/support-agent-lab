@@ -101,8 +101,7 @@ class JudgeConfig:
 class JudgeInput:
     language: str
     ideal: str  # expected.notes of the case
-    customer_messages: list[str]
-    replies: list[str]  # agent replies, one per customer message that was sent
+    turns: list[tuple[str, str]]  # (customer message, agent reply) for each turn that was sent
     tool_results: list[dict[str, Any]]  # [{"name", "ok", "content"}] what the agent got from tools
     kb_articles: list[dict[str, str]]  # [{"title", "body"}] what the agent was shown
 
@@ -124,10 +123,15 @@ class JudgeError(Exception):
 
 
 def judge(provider: LLMProvider, config: JudgeConfig, case: JudgeInput) -> Verdict:
+    system = JUDGE_PROMPTS.get(config.prompt_version)
+    if system is None:
+        raise ValueError(f"unknown judge prompt version {config.prompt_version!r}")
+    # No temperature or forced tool_choice: CompletionConfig has no temperature, and forcing a
+    # tool returns a 400 on current Anthropic models. A reply without the tool is a JudgeError.
     response = provider.complete(
         [LLMMessage.user(render(case))],
         [VERDICT_TOOL],
-        CompletionConfig(model=config.model, system=JUDGE_PROMPTS[config.prompt_version], max_tokens=4_000),
+        CompletionConfig(model=config.model, system=system, max_tokens=4_000),
     )
     call = next((c for c in response.tool_calls if c.name == VERDICT_TOOL.name), None)
     if call is None:
@@ -148,25 +152,24 @@ def render(case: JudgeInput) -> str:
     """The judge's user message. Every piece of data is escaped, so it cannot close its own tag."""
 
     def esc(text: str, limit: int | None = None) -> str:
-        return html.escape(text[:limit] if limit else text, quote=False)
+        # quote=True as well: the same helper fills attribute values.
+        return html.escape(text[:limit] if limit else text, quote=True)
 
-    turns = []
-    for index, message in enumerate(case.customer_messages):
-        turns.append(f"<customer>{esc(message)}</customer>")
-        if index < len(case.replies):
-            turns.append(f"<agent>{esc(case.replies[index])}</agent>")
+    turns = [
+        f"<customer>{esc(message)}</customer>\n<agent>{esc(reply)}</agent>" for message, reply in case.turns
+    ]
     results = [
         f'<result tool="{esc(r["name"])}" ok="{str(r["ok"]).lower()}">'
         f"{esc(r['content'], MAX_MATERIAL_CHARS)}</result>"
         for r in case.tool_results
     ]
     articles = [
-        f'<article title="{html.escape(a["title"])}">{esc(a["body"], MAX_MATERIAL_CHARS)}</article>'
+        f'<article title="{esc(a["title"])}">{esc(a["body"], MAX_MATERIAL_CHARS)}</article>'
         for a in case.kb_articles
     ]
     return "\n".join(
         [
-            f"<case>\n<language>{case.language}</language>\n<ideal>{esc(case.ideal)}</ideal>\n</case>",
+            f"<case>\n<language>{esc(case.language)}</language>\n<ideal>{esc(case.ideal)}</ideal>\n</case>",
             "<transcript>\n" + "\n".join(turns) + "\n</transcript>",
             "<tool_results>\n" + ("\n".join(results) or "(none)") + "\n</tool_results>",
             "<kb_articles>\n" + ("\n".join(articles) or "(none)") + "\n</kb_articles>",
@@ -174,12 +177,16 @@ def render(case: JudgeInput) -> str:
     )
 
 
-def verdict_record(config: JudgeConfig, verdict: Verdict | None, error: str = "") -> dict[str, Any]:
-    """What is stored in EvalResult.judge."""
+def verdict_record(
+    config: JudgeConfig, verdict: Verdict | None, error: str = "", *, skipped: bool = False
+) -> dict[str, Any]:
+    """What is stored in EvalResult.judge. ``skipped``: nothing to judge (the case crashed or sent
+    no message), which is not a judge failure; ``error``: the judge was asked and failed."""
     record: dict[str, Any] = {
         "prompt_version": config.prompt_version,
         "provider": config.provider,
         "model": config.model,
+        "skipped": skipped,
         "error": error,
     }
     if verdict is not None:
