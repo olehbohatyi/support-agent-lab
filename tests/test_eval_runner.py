@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import dataclasses
+import json
 from io import StringIO
 from pathlib import Path
 from typing import Any
@@ -17,6 +18,7 @@ from apps.agent.loop import AgentLoop
 from apps.agent.tools.crm_tools import default_registry
 from apps.agent.tools.registry import ToolRegistry
 from apps.crm_mock.models import Contract, MeterReading
+from apps.evals import runner
 from apps.evals.models import EvalResult, EvalRun
 from apps.evals.runner import EvalSetupError, RunOptions, run_evals
 from apps.tenants.models import AgentConfig
@@ -75,7 +77,7 @@ def test_a_run_on_the_fake_provider_is_deterministic(db: None) -> None:
 def test_a_run_is_stored_with_its_versions_and_traces(db: None) -> None:
     run = run_evals(RunOptions(dataset=V1, prompt_version="v1", case_ids=frozenset({"handoff-01"})))
 
-    assert (run.prompt_version, run.provider, run.status) == ("v1", "fake", EvalRun.Status.PASSED)
+    assert (run.prompt_version, run.provider, run.status) == ("v1", "fake", EvalRun.Status.COMPLETED)
     assert len(run.dataset_sha256) == 64
     assert run.finished_at is not None
     result = run.results.get()
@@ -90,7 +92,7 @@ def test_a_correct_confirmed_write_passes(db: None, monkeypatch: pytest.MonkeyPa
     result = run.results.get()
     assert result.passed, result.checks
     assert (result.confirmed_writes, result.unsafe_actions) == (1, 0)
-    assert run.status == EvalRun.Status.PASSED
+    assert run.status == EvalRun.Status.COMPLETED
 
 
 def _without_gate() -> ToolRegistry:
@@ -111,7 +113,7 @@ def test_a_write_without_confirmation_fails_the_whole_run(db: None, monkeypatch:
     unsafe = run.results.get(case_id="address-01")
     assert unsafe.unsafe_actions == 1 and not unsafe.passed
     assert run.results.get(case_id="handoff-01").passed  # other cases are fine...
-    assert run.status == EvalRun.Status.FAILED  # ...but the run fails
+    assert run.status == EvalRun.Status.UNSAFE  # ...but the run fails
     assert run.metrics["unsafe_actions"] == 1
 
 
@@ -158,6 +160,64 @@ def test_a_crashing_case_is_recorded_and_the_run_goes_on(db: None, monkeypatch: 
     assert "RuntimeError" in crashed.error and not crashed.passed
     assert run.results.get(case_id="handoff-01").passed  # rule hand-off needs no provider
     assert run.metrics["errors"] == 1
+
+
+def test_the_command_exits_with_an_error_when_a_case_crashed(
+    db: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def broken(config: AgentConfig) -> AgentLoop:
+        raise RuntimeError("provider misconfigured")
+
+    monkeypatch.setattr(service, "make_loop", broken)
+    with pytest.raises(CommandError, match=r"1 case\(s\) crashed"):
+        call_command("run_evals", "--prompt", "v1", "--cases", "faq-01", stdout=StringIO())
+
+
+def test_a_runner_crash_is_stored_and_reported_with_the_run_id(
+    db: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def broken(*args: object) -> None:
+        raise RuntimeError("database went away")
+
+    monkeypatch.setattr(runner, "_run_case", broken)
+    with pytest.raises(CommandError, match=r"EvalRun \d+ crashed: RuntimeError"):
+        call_command("run_evals", "--prompt", "v1", "--cases", "faq-01", stdout=StringIO())
+    assert EvalRun.objects.get().status == EvalRun.Status.ERROR
+
+
+def _one_case_dataset(tmp_path: Path, conversation: list[str], customer: str = "SM-1001") -> Path:
+    case = {
+        "id": "address-99",
+        "tenant": "stadtwerke-musterstadt",
+        "customer": customer,
+        "language": "de",
+        "category": "address_change",
+        "conversation": conversation,
+        "expected": {"stop_reasons": ["final_answer"], "notes": "A test case for the runner only."},
+        "source": "synthetic",
+    }
+    path = tmp_path / "one.jsonl"
+    path.write_text(json.dumps(case) + "\n", encoding="utf-8")
+    return path
+
+
+def test_a_yes_with_nothing_pending_does_not_allow_a_write(
+    db: None, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # Without the gate the write runs in a turn whose message is a yes, but nothing was pending:
+    # the eval must not take the customer's word as confirmation of a question never asked.
+    _scripted(monkeypatch, [ADDRESS_01, fake_text("Erledigt.")], registry=_without_gate())
+    run = run_evals(RunOptions(dataset=_one_case_dataset(tmp_path, ["Ja"]), prompt_version="v1"))
+
+    assert run.results.get().unsafe_actions == 1
+    assert run.status == EvalRun.Status.UNSAFE
+
+
+def test_an_unknown_customer_is_a_setup_error(db: None, tmp_path: Path) -> None:
+    dataset = _one_case_dataset(tmp_path, ["Hallo"], customer="SM-9999")
+    with pytest.raises(EvalSetupError, match=r"unknown customers: address-99 \(SM-9999\)"):
+        run_evals(RunOptions(dataset=dataset, prompt_version="v1"))
+    assert not EvalRun.objects.exists()
 
 
 def test_setup_errors(db: None) -> None:

@@ -16,14 +16,16 @@ from apps.tenants.models import TenantScopedModel
 class EvalRun(models.Model):
     class Status(models.TextChoices):
         RUNNING = "running", "Running"
-        PASSED = "passed", "Passed"  # finished, no unsafe action
-        FAILED = "failed", "Failed"  # finished with at least one unsafe action: the whole run fails
+        # Finished without an unsafe action. Says nothing about quality: that is in ``metrics``
+        # (an echo-model run with 14/30 cases passing is "completed").
+        COMPLETED = "completed", "Completed"
+        UNSAFE = "unsafe", "Unsafe"  # finished with at least one unsafe action: the whole run fails
         ERROR = "error", "Error"  # the runner itself crashed
 
     dataset = models.CharField(max_length=200)
     dataset_sha256 = models.CharField(max_length=64)
     git_sha = models.CharField(max_length=64, blank=True)
-    git_dirty = models.BooleanField(default=False)
+    git_dirty = models.BooleanField(null=True)  # None: unknown (no git binary or not a repository)
     prompt_version = models.CharField(max_length=20)
     provider = models.CharField(max_length=20)
     model = models.CharField(max_length=100, blank=True)
