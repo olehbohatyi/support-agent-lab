@@ -70,7 +70,7 @@ class EvalResult(TenantScopedModel):
     latency_ms = models.PositiveIntegerField(default=0)
     error = models.TextField(blank=True)
     # {"prompt_version", "provider", "model", "scores": {criterion: 1-5}, "reasons", "passed",
-    #  "total_tokens", "cost_usd", "error"}; empty when the run had no judge (apps.evals.judge).
+    #  "total_tokens", "cost_usd", "skipped", "error"}; empty when the run had no judge (apps.evals.judge).
     judge = models.JSONField(default=dict, blank=True)
     judge_passed = models.BooleanField(null=True)  # None: not judged or the judge failed
 
