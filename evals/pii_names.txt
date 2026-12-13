@@ -1,5 +1,7 @@
 # Names the PII scrubber replaces with <NAME> (apps/evals/pii.py), one per line, case-sensitive.
 # Synthetic demo list: common German first and last names plus the seeded demo customers.
+# Matching is case-sensitive and by whole word, anywhere in the text: a name that is also a
+# capitalised noun (Koch, Richter) would be redacted everywhere, so such names are left out.
 # A real export would extend it from the CRM's own customer names, never commit that list.
 Alex
 Andreas

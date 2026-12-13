@@ -4,7 +4,7 @@ Rule-based on purpose: every replacement can be explained and tested, nothing le
 machine, and a missed pattern is a bug with a test, not a model's judgement call. It replaces:
 
 - e-mail addresses -> <EMAIL>
-- IBANs (any country, with or without spaces) -> <IBAN>
+- IBANs (any country, any case, with or without spaces) -> <IBAN>
 - account numbers of the demo CRM (customer, contract, meter, invoice: SM-1001, SM-V-5001,
   MZ-000101) -> <ACCOUNT_NUMBER>
 - phone numbers (German national and international formats) -> <PHONE>
@@ -28,12 +28,15 @@ from pathlib import Path
 from django.conf import settings
 
 NAMES_FILE = Path(settings.BASE_DIR) / "evals" / "pii_names.txt"
+IMPORTS_DIR = Path(settings.BASE_DIR) / "evals" / "imports"  # git-ignored except the demo export
 
 _EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 # Country code, 2 check digits, then 11-30 alphanumerics, optionally in groups of four.
 # The checksum is not verified: a mistyped IBAN is still personal data.
-# Upper case only: case-insensitive, "ab12 test case" would look like an IBAN too.
-_IBAN = re.compile(r"\b[A-Z]{2}\d{2}(?:[ ]?[A-Z0-9]{4}){2,7}(?:[ ]?[A-Z0-9]{1,3})?\b")
+# Any case (customers type "de89 3704 ..."); a match needs _MIN_IBAN_DIGITS digits, so text like
+# "ab12 test case" is not taken for an IBAN.
+_IBAN = re.compile(r"\b[A-Z]{2}\d{2}(?:[ ]?[A-Z0-9]{4}){2,7}(?:[ ]?[A-Z0-9]{1,3})?\b", re.IGNORECASE)
+_MIN_IBAN_DIGITS = 10  # the shortest IBAN (Norway, 15 characters) has 13
 _ACCOUNT_NUMBER = re.compile(r"\b[A-Z]{2}(?:-[A-Z])?-\d{4,8}\b")
 # +49 / 0049 / 0 prefix, then digit groups split by spaces, slashes, dashes or brackets.
 _PHONE = re.compile(r"(?<![\w+])(?:\+\d{1,3}|00\d{1,3}|0)[\s/-]?\(?\d{1,5}\)?(?:[\s/-]?\d{2,}){1,4}(?!\w)")
@@ -68,7 +71,14 @@ class Scrubber:
 
         # Order matters: e-mails and IBANs contain digit runs the phone rule would also match.
         text = sub(_EMAIL, "<EMAIL>", text)
-        text = sub(_IBAN, "<IBAN>", text)
+
+        def iban(match: re.Match[str]) -> str:
+            if sum(c.isdigit() for c in match.group()) < _MIN_IBAN_DIGITS:
+                return match.group()
+            counts["<IBAN>"] += 1
+            return "<IBAN>"
+
+        text = _IBAN.sub(iban, text)
         text = sub(_ACCOUNT_NUMBER, "<ACCOUNT_NUMBER>", text)
 
         def phone(match: re.Match[str]) -> str:
