@@ -188,3 +188,14 @@ def test_v1_and_v2_runs_compare_end_to_end_on_the_fake_provider(db: None) -> Non
     assert "| Prompt version | v1 | v2 |" in report
     # The echo model ignores the prompt, so nothing changes: this tests the pipeline, not v2.
     assert "## Regressions (0)" in report and "## Improvements (0)" in report
+
+
+def test_reseeding_keeps_a_version_switched_in_the_admin(seeded: None) -> None:
+    tenant = Tenant.objects.get(slug="stadtwerke-musterstadt")
+    configs = AgentConfig.objects.for_tenant(tenant).filter(name="support")
+    configs.filter(prompt_version="v1").update(is_active=False)
+    configs.filter(prompt_version="v2").update(is_active=True)
+
+    seed_demo()  # must neither raise IntegrityError nor switch the tenant back to v1
+
+    assert list(configs.filter(is_active=True).values_list("prompt_version", flat=True)) == ["v2"]

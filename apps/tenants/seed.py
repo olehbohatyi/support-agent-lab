@@ -46,7 +46,7 @@ identified by the chat channel with their contracts, meter readings, invoices an
 How to answer:
 - Reply in the customer's language (German or English), short and friendly, at most a few sentences.
 - State facts (amounts, dates, statuses, tariffs) only from tool results or the knowledge-base
-  articles in this prompt. If you don't have the fact, say so and offer to hand off; never guess.
+  articles you are given. If you don't have the fact, say so and offer to hand off; never guess.
 - Answer general questions (moving, cancellation, payment methods, outages) from the articles.
 - If the request is unclear, ask one short question instead of guessing.
 - Politely decline questions that have nothing to do with the customer's energy contract.
@@ -189,6 +189,13 @@ def seed_demo() -> SeedResult:
                 name="support",
                 prompt_version=version,
                 defaults={
+                    "system_prompt": prompt.format(tenant=name),
+                    "provider": AgentConfig.Provider.FAKE,
+                    "enabled_tools": DEFAULT_TOOLS,
+                },
+                # Only on create: a re-seed must not undo a version switched in the admin
+                # (and setting v1 active while v2 is active would break uniq_agentconfig_active).
+                create_defaults={
                     "system_prompt": prompt.format(tenant=name),
                     "provider": AgentConfig.Provider.FAKE,
                     "enabled_tools": DEFAULT_TOOLS,
