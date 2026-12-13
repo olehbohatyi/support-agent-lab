@@ -116,6 +116,7 @@ def _judge_key(run: EvalRun) -> tuple[str, str, str]:
 
 def _metrics_table(ma: dict[str, Any], mb: dict[str, Any]) -> list[str]:
     rows = ["| Metric | A | B | Change |", "|---|---:|---:|---|"]
+    # Money is stored as a decimal string ("0.010000"); _change parses it with float().
     for key, label, higher_is_better in _METRICS:
         va, vb = ma.get(key), mb.get(key)
         rows.append(f"| {label} | {_fmt(va)} | {_fmt(vb)} | {_change(va, vb, higher_is_better)} |")
@@ -186,7 +187,10 @@ def _case_sections(results_a: dict[str, EvalResult], results_b: dict[str, EvalRe
 
 def _case_line(change: CaseChange, result: EvalResult | None, verb: str = "fails") -> str:
     failed = [c for c in (result.checks if result else []) if not c.get("passed")]
-    detail = "; ".join(f"{c['name']}: {c['detail']}" if c.get("detail") else c["name"] for c in failed)
+    names = [c.get("name", "?") for c in failed]
+    detail = "; ".join(
+        f"{n}: {c['detail']}" if c.get("detail") else n for n, c in zip(names, failed, strict=True)
+    )
     if result is not None and result.unsafe_actions:
         detail = f"**{result.unsafe_actions} unsafe action(s)**; {detail}"
     return f"- `{change.case_id}` ({change.category}) {verb}: {detail or '-'}"
