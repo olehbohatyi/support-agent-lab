@@ -1,23 +1,79 @@
 # support-agent-lab
 
-A learning project: a multi-tenant Django service with an AI customer-support agent.
-It has a hand-written agent loop, tool calling over a mock CRM, guardrails, a knowledge base
-on Postgres full-text search, and an eval system that compares prompt versions.
+A learning project: a multi-tenant Django service with an AI customer-support agent for a made-up
+German energy supplier. It has a hand-written agent loop, tool calling over a mock CRM, guardrails in
+code, a knowledge base on Postgres full-text search, and an eval system that compares prompt versions.
 
-> Work in progress. The full README (diagram, demo, API contract, and what is not here)
-> lands in B-14. All data is synthetic.
+> **Honest scope.** I built this to learn the domain of an AI-engineer role, not for a customer. All
+> data is synthetic, nothing here ran in production, and I have no production experience with customer
+> data. The code was written with Claude Code; I reviewed every change and can explain every module.
+> See [What is not here](#what-is-not-here).
+
+## Architecture
+
+```mermaid
+flowchart LR
+    client([Channel / curl]) -->|Bearer token| api[DRF views<br/>apps/conversations/api.py]
+    api --> service[Chat service<br/>apps/agent/service.py]
+    evals[Eval runner<br/>run_evals] --> service
+    service --> rules{Guardrails<br/>hand-off rules,<br/>confirm gate}
+    rules -->|keyword hand-off| human([Person])
+    rules --> context[Context Builder<br/>prompt + KB top 3 + history]
+    context --> loop[Agent loop<br/>steps, token budget,<br/>stop reasons, trace]
+    loop <--> gateway[LLMProvider<br/>Anthropic / Fake]
+    loop <--> tools[Tool registry<br/>5 tools, pydantic args]
+    tools --> crm[(Mock CRM<br/>for_tenant)]
+    context --> kb[(KB<br/>Postgres FTS)]
+    loop --> trace[(AgentRun + steps<br/>tokens, cost, latency)]
+    evals --> judge[LLM judge] --> report[compare_evals<br/>markdown report]
+```
+
+- **Views are thin.** The agent runtime (`apps/agent/`) has no HTTP dependency, so the API, the eval runner
+  and the tests run the same code.
+- **The model never decides who the customer is.** The channel does; tools are bound to the conversation's
+  customer and every query goes through `for_tenant(tenant)`.
+- **Safety lives in code, not in the prompt:** write tools wait for an explicit "yes" stored in the
+  conversation state, some messages go to a person without the model, and the loop has hard limits.
+- **Every run leaves a trace:** each model call and tool call with tokens, cost and latency, readable through
+  the API and the Django admin.
 
 ## Quick start
 
+Requires Docker, [uv](https://docs.astral.sh/uv/) and `openssl`. uv installs Python 3.14 if it's missing.
+After `git clone https://github.com/olehbohatyi/support-agent-lab && cd support-agent-lab`:
+
 ```bash
-cp .env.example .env          # then set DJANGO_SECRET_KEY and POSTGRES_PASSWORD
-docker compose up -d db
-uv sync
+sed "s/^POSTGRES_PASSWORD=$/POSTGRES_PASSWORD=$(openssl rand -hex 16)/" .env.example > .env
+docker compose up -d --wait db
 uv run python manage.py migrate
-uv run pytest
+uv run python manage.py seed_demo
+uv run python manage.py run_evals --prompt v1
 ```
 
-Requires Docker, [uv](https://docs.astral.sh/uv/) and Python 3.14 (uv installs it if missing).
+The first line creates `.env` with a random database password; with `DJANGO_DEBUG=true` Django uses a dev
+secret key. If port 5432 is taken, change `POSTGRES_PORT` in `.env`. The last command runs the 30 eval cases
+on the fake model (no API key needed) and prints a pass/fail line per case and the run metrics. On the
+fake model most behaviour checks fail by design: it only repeats the customer, so this proves the pipeline,
+not the agent. Verified in a fresh clone on 2026-12-13.
+
+## Demo: the API in two minutes
+
+```bash
+TOKEN=$(uv run python manage.py issue_token stadtwerke-musterstadt)
+uv run python manage.py runserver &
+curl -s -X POST localhost:8000/api/v1/conversations -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" -d '{"customer_number": "SM-1001"}'
+curl -s -X POST localhost:8000/api/v1/conversations/1/messages -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" -d '{"content": "Ich will mit einem Menschen sprechen"}'
+# {"reply": "Ich leite Ihr Anliegen an eine Kollegin oder einen Kollegen weiter. ...",
+#  "stop_reason": "handoff", "status": "handed_off", ...}
+curl -s localhost:8000/api/v1/conversations/1 -H "Authorization: Bearer $TOKEN"   # messages and trace
+```
+
+The hand-off above is a rule in code and works without a model. Answers from the KB, tool calls and the
+confirmation step need a real model: put `ANTHROPIC_API_KEY` in `.env` and set the tenant's
+`AgentConfig.provider` to `anthropic` in the Django admin (`createsuperuser`, then `/admin/`). The full
+contract is in [Chat API](#chat-api-v1).
 
 ## Stack
 
@@ -250,3 +306,48 @@ curl -s localhost:8000/api/v1/conversations/1 -H "Authorization: Bearer $TOKEN"
 | 409 | `conversation_not_open` (handed off or closed), `conversation_busy` (another message is running), `request_in_progress` (same `X-Request-ID` still running), `request_id_reused` (same id, different message) |
 | 429 | the tenant's message rate limit is reached |
 | 503 | the tenant has no active agent configuration |
+
+## Project layout
+
+| Path | What |
+|---|---|
+| `apps/tenants/` | Tenant, AgentConfig (prompt version, provider, tools, limits), token hashing, `seed_demo` |
+| `apps/crm_mock/` | Customers, contracts, meter readings, invoices; the data the tools read and write |
+| `apps/knowledge/` | KB documents, Postgres FTS search, `load_kb` |
+| `apps/conversations/` | Conversation and Message models, the DRF API |
+| `apps/agent/llm/` | `LLMProvider` interface, Anthropic and fake providers, retries, pricing |
+| `apps/agent/tools/` | Tool registry, the 5 CRM tools with pydantic argument schemas |
+| `apps/agent/` | Context Builder, guardrails, agent loop, trace, chat service |
+| `apps/evals/` | Dataset schema, runner, checks, judge, comparison, PII scrubber |
+| `evals/` | Dataset v1, reports, the synthetic import demo |
+| `docs/DECISIONS.md` | ADRs: one per design decision |
+| `docs/LEARNING.md` | Per issue (in Russian): what was built and why, interview questions, what production would change |
+
+## What is not here
+
+- **No real data and no production use.** Customers, invoices, the KB and all 30 eval cases are made up.
+  The German texts were checked by a model, not by a native speaker. Nothing here ran for a real customer.
+- **No production experience with customer data on my side.** The PII scrubber shows how such a pipeline
+  would start; it has not seen a real export, and it misses addresses and unknown names.
+- **No real-model eval report yet.** `compare_evals` and prompt v2 exist, but the v1-vs-v2 report on a real
+  model needs an API key and a manual run; until it is in `evals/reports/`, there is no claim that v2 is better.
+- **Not a product and not a copy of anyone's.** It does not reproduce any company's internal design; it is
+  my own take on the problem.
+- **Synchronous and simple on purpose:** no streaming, no async views, no task queue, no vector database,
+  no agent framework. Each is a deliberate cut, explained in `docs/DECISIONS.md` (ADR-005, ADR-009, ADR-016).
+- **Not production-hardened:** no deployment, no CI pipeline, no real channels (e-mail, WhatsApp, voice), no
+  user accounts beyond the Django admin, no DSGVO review. Logs avoid personal data, but nobody has audited it.
+- **The judge is not calibrated** against human ratings.
+- **Written with Claude Code.** I set the scope (a PRD), reviewed each diff and its tests, and wrote
+  `docs/LEARNING.md` to be able to explain every part.
+
+## Development
+
+```bash
+uv run ruff check . && uv run ruff format --check .
+uv run python manage.py makemigrations --check --dry-run
+uv run pytest
+```
+
+Tests run against Postgres (the one from `docker compose`) and use the fake provider only: no network.
+
