@@ -2,6 +2,26 @@
 
 Short ADRs: context, decision, alternatives, consequences.
 
+The three most asked about: why no agent framework (ADR-005, ADR-016), why Postgres FTS and no vector
+DB (ADR-002, ADR-009), why synchronous views (ADR-016).
+
+- [ADR-001: Latest stable toolchain (B-01)](#adr-001-latest-stable-toolchain-b-01)
+- [ADR-002: Postgres for everything, including KB search (B-01)](#adr-002-postgres-for-everything-including-kb-search-b-01)
+- [ADR-003: Deny-by-default API (B-01)](#adr-003-deny-by-default-api-b-01)
+- [ADR-004: Tenant isolation in the model layer (B-02)](#adr-004-tenant-isolation-in-the-model-layer-b-02)
+- [ADR-005: Own LLM gateway instead of a framework (B-03)](#adr-005-own-llm-gateway-instead-of-a-framework-b-03)
+- [ADR-006: Tools bound to the conversation's customer, idempotent writes in the database (B-04)](#adr-006-tools-bound-to-the-conversations-customer-idempotent-writes-in-the-database-b-04)
+- [ADR-007: Agent loop limits, stop reasons and trace (B-05)](#adr-007-agent-loop-limits-stop-reasons-and-trace-b-05)
+- [ADR-008: Chat API, tenant tokens and agent fallbacks (B-06)](#adr-008-chat-api-tenant-tokens-and-agent-fallbacks-b-06)
+- [ADR-009: Knowledge base on Postgres FTS and a Context Builder (B-07)](#adr-009-knowledge-base-on-postgres-fts-and-a-context-builder-b-07)
+- [ADR-010: Guardrails in code: confirm gate, hand-off rules, no-progress stop (B-08)](#adr-010-guardrails-in-code-confirm-gate-hand-off-rules-no-progress-stop-b-08)
+- [ADR-011: Eval dataset v1 as validated JSONL of customer turns (B-09)](#adr-011-eval-dataset-v1-as-validated-jsonl-of-customer-turns-b-09)
+- [ADR-012: Eval runner through the real chat service, with a run-level safety gate (B-10)](#adr-012-eval-runner-through-the-real-chat-service-with-a-run-level-safety-gate-b-10)
+- [ADR-013: LLM judge next to the checks, with a fixed rubric and a computed pass (B-11)](#adr-013-llm-judge-next-to-the-checks-with-a-fixed-rubric-and-a-computed-pass-b-11)
+- [ADR-014: Run comparison as a markdown report, regressions first; prompt v2 seeded inactive (B-12)](#adr-014-run-comparison-as-a-markdown-report-regressions-first-prompt-v2-seeded-inactive-b-12)
+- [ADR-015: A rule-based PII scrubber for importing dialogues into evals (B-13)](#adr-015-a-rule-based-pii-scrubber-for-importing-dialogues-into-evals-b-13)
+- [ADR-016: Synchronous views and a hand-written loop, no agent framework (B-14)](#adr-016-synchronous-views-and-a-hand-written-loop-no-agent-framework-b-14)
+
 ## ADR-001: Latest stable toolchain (B-01)
 
 **Context.** The PRD assumed Python 3.12. The goal is to show a current stack, and the project has no legacy constraints.
@@ -327,3 +347,23 @@ Anthropic specifics (per the current Claude API guidance):
 - Addresses, dates of birth and unknown names stay. This is documented and pinned by a test.
 - The account-number rule matches the demo CRM's formats; a real CRM's formats would be added the same way.
 - The id hash is unkeyed, so a guessable ticket id can be recovered by trying ids. Production would use an HMAC with a secret.
+
+## ADR-016: Synchronous views and a hand-written loop, no agent framework (B-14)
+
+**Context.** An agent reply takes seconds: one to a few model calls plus tool calls. The usual answers are async views, streaming, a task queue, or an agent framework that brings all of these. This project has to be explainable end to end in an interview, and its load is a demo.
+
+**Decision.**
+- **Synchronous Django views and a synchronous loop.** One request = one agent run inside the request, under a per-conversation claim (ADR-008). The provider call has a timeout and bounded retries (ADR-005), and the loop has a step and token budget (ADR-007), so a request's time is bounded.
+- **No agent framework** (LangChain, LlamaIndex, agent SDKs). The loop is one file of about 350 lines: model call, tool calls validated by pydantic, results back, stop reasons, trace. Every behaviour that matters (confirm gate, budget overshoot, refusal hand-off, what goes into the trace) is our code and has a test.
+- **No streaming, no Celery, no vector DB in P0** (PRD). KB search is Postgres FTS (ADR-002, ADR-009).
+
+**Alternatives.**
+- ASGI with async views and an async provider client: more concurrent conversations per worker, since a worker waits on the model most of the time. Worth it under real load; here it would double the surface (sync ORM in async code, async tests) without a measurable benefit.
+- Streaming (SSE): the customer sees text sooner. It complicates the confirm gate and the trace (a reply can be cut mid-stream) and a JSON contract; it is the first thing to add for a real web chat.
+- A task queue for runs: needed when runs get long (slow tools, several agents) or for channels like e-mail where nobody waits. For a chat with bounded runs it adds a broker and polling without need.
+- An agent framework: faster to start and gives integrations, but hides the request shape, the loop's stop conditions and retries, which are what an interview asks about (ADR-005).
+
+**Consequences.**
+- One worker handles one conversation turn at a time; throughput is worker count, scaled with processes. The limits make the worst case known.
+- Switching to async later touches the views, the provider client and the loop's call sites; the services have no HTTP types, so the agent logic itself does not change.
+- Features a framework would give (memory stores, many integrations) are not here, on purpose.
