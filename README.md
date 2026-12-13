@@ -162,13 +162,15 @@ until they are labelled. The scrubber replaces:
 | What | Placeholder |
 |---|---|
 | E-mail addresses | `<EMAIL>` |
-| IBANs (upper case, with or without spaces; checksum not verified) | `<IBAN>` |
+| IBANs (any case, with or without spaces, at least 10 digits; checksum not verified) | `<IBAN>` |
 | Account numbers of the demo CRM: customer, contract, meter, invoice (`SM-1001`, `SM-V-5001`, `MZ-000101`) | `<ACCOUNT_NUMBER>` |
 | Phone numbers in German and international formats, at least 6 digits | `<PHONE>` |
 | Names from `evals/pii_names.txt`, and a capitalised word after Herr, Frau, Mr, Mrs or Ms | `<NAME>` |
 
 The command prints only counts per placeholder, never the replaced values. A broken line is reported by
-its number only. The export id is kept as a SHA-256 hash for tracing.
+its number only. The export id is kept as a SHA-256 hash for tracing. Ids are `<prefix>-NN`; pass a new
+`--prefix` per import so merged batches don't clash. The command warns when `--output` is outside the
+git-ignored `evals/imports/`, and refuses to overwrite the export.
 
 **Known gaps:** street addresses, dates of birth, and names that are neither in the dictionary nor after
 a salutation are **not** removed (a test pins the address gap). Rules miss what they don't describe. With

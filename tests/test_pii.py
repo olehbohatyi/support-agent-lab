@@ -49,7 +49,13 @@ def test_phone_numbers_are_replaced(scrubber: Scrubber, phone: str) -> None:
 
 @pytest.mark.parametrize(
     "iban",
-    ["DE89 3704 0044 0532 0130 00", "DE89370400440532013000", "GB29 NWBK 6016 1331 9268 19"],
+    [
+        "DE89 3704 0044 0532 0130 00",
+        "DE89370400440532013000",
+        "de89 3704 0044 0532 0130 00",
+        "GB29 NWBK 6016 1331 9268 19",
+        "NO93 8601 1117 947",
+    ],
 )
 def test_ibans_are_replaced_not_mistaken_for_phones(scrubber: Scrubber, iban: str) -> None:
     result = scrubber.scrub(f"Bitte von {iban} abbuchen.")
@@ -118,3 +124,37 @@ def test_a_broken_line_is_reported_without_its_content(tmp_path: Path) -> None:
     with pytest.raises(CommandError, match=r"export.jsonl:1: not a dialogue \(KeyError\)") as error:
         call_command("import_conversations", str(export), "--output", str(tmp_path / "o.jsonl"))
     assert "Mustermann" not in str(error.value)
+
+
+def test_a_dictionary_name_is_replaced_as_a_whole_capitalised_word_only(scrubber: Scrubber) -> None:
+    # Intentional over-redaction: "Weber" goes even when it is a weaver, "webern" stays.
+    assert scrubber.scrub("Weber, Webereien, webern").text == "<NAME>, Webereien, webern"
+
+
+def test_import_rejects_bad_input_cleanly(tmp_path: Path) -> None:
+    export = tmp_path / "export.jsonl"
+    export.write_text('{"id": "x", "messages": [{"role": "customer", "text": null}]}\n', encoding="utf-8")
+    with pytest.raises(CommandError, match=r"export.jsonl:1: not a dialogue \(TypeError\)"):
+        call_command("import_conversations", str(export), "--output", str(tmp_path / "o.jsonl"))
+    with pytest.raises(CommandError, match="must not be the export itself"):
+        call_command("import_conversations", str(export), "--output", str(export))
+    with pytest.raises(CommandError, match="--prefix"):
+        call_command(
+            "import_conversations", str(export), "--output", str(tmp_path / "o.jsonl"), "--prefix", "A1"
+        )
+
+
+def test_prefix_and_the_outside_location_warning(tmp_path: Path) -> None:
+    target, err = tmp_path / "c.jsonl", StringIO()
+    call_command(
+        "import_conversations",
+        str(DEMO_EXPORT),
+        "--output",
+        str(target),
+        "--prefix",
+        "batch",
+        stdout=StringIO(),
+        stderr=err,
+    )
+    assert json.loads(target.read_text(encoding="utf-8").splitlines()[0])["id"] == "batch-01"
+    assert "outside" in err.getvalue()
