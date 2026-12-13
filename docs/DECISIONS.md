@@ -308,3 +308,22 @@ Anthropic specifics (per the current Claude API guidance):
 - On the FakeProvider both prompts give identical results; the end-to-end test proves the pipeline only.
 - One run per prompt: a single flipped case may be model noise. The report lists cases so they can be re-run.
 
+## ADR-015: A rule-based PII scrubber for importing dialogues into evals (B-13)
+
+**Context.** The best eval cases come from real dialogues, but real dialogues contain personal data (DSGVO). The import path has to show how that data is removed before a dialogue becomes an eval candidate. In this repo, only synthetic data exists.
+
+**Decision.**
+- **Regexes plus a name dictionary** (`apps/evals/pii.py`): e-mail, IBAN, demo account numbers, phone numbers, names from `evals/pii_names.txt` and after a salutation. The rules run in a fixed order (e-mail and IBAN before phone, because they contain digit runs), and each placeholder is counted.
+- **Err towards removing too much.** IBAN checksums are not verified, and a 0-prefixed run of 6+ digits counts as a phone number. An over-redacted case is still usable; a leaked IBAN is not.
+- **`import_conversations` keeps only the customer's messages** and writes candidates with an empty `expected` and no customer. The schema rejects candidates until a person labels them.
+- **Nothing personal in the output channel:** the command prints counts, not values, and an error names a line number, not its content. The export id is stored as a hash.
+
+**Alternatives.**
+- NER model (spaCy, Presidio): finds names and addresses that rules miss, but adds a model dependency and non-deterministic misses. It is the next step for real data, together with these rules.
+- An LLM scrubber: sends the raw personal data to the very provider we're trying to keep it from, and gives no guarantees.
+- Skip the code and keep only a README section: the PRD fallback if time ran short; the code is small enough to be worth showing.
+
+**Consequences.**
+- Addresses, dates of birth and unknown names stay. This is documented and pinned by a test.
+- The account-number rule matches the demo CRM's formats; a real CRM's formats would be added the same way.
+- The id hash is unkeyed, so a guessable ticket id can be recovered by trying ids. Production would use an HMAC with a secret.
