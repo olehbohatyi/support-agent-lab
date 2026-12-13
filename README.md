@@ -143,6 +143,39 @@ Reports from real-model runs are saved in `evals/reports/` as `<date>-<model>-<a
 FakeProvider, v1 and v2 give identical results (the echo model ignores the prompt), so a fake comparison
 says nothing about the prompts and is not committed as a report.
 
+### From real dialogues to eval candidates (PII scrubber)
+
+> **This has not been run on real customer data.** The demo export
+> (`evals/imports/demo_export.jsonl`) is synthetic, like everything else in this repo.
+
+```bash
+uv run python manage.py import_conversations evals/imports/demo_export.jsonl \
+    --output evals/imports/candidates.jsonl --tenant stadtwerke-musterstadt
+```
+
+The command reads an export of dialogues (JSONL: `id`, `language`, `messages` with `role` and `text`).
+It keeps only the customer's messages, because in an eval the agent's replies come from the model under
+test. It runs them through a rule-based scrubber (`apps/evals/pii.py`) and writes candidates in the
+dataset format with an empty `expected`, for a person to label. `validate_dataset` rejects candidates
+until they are labelled. The scrubber replaces:
+
+| What | Placeholder |
+|---|---|
+| E-mail addresses | `<EMAIL>` |
+| IBANs (upper case, with or without spaces; checksum not verified) | `<IBAN>` |
+| Account numbers of the demo CRM: customer, contract, meter, invoice (`SM-1001`, `SM-V-5001`, `MZ-000101`) | `<ACCOUNT_NUMBER>` |
+| Phone numbers in German and international formats, at least 6 digits | `<PHONE>` |
+| Names from `evals/pii_names.txt`, and a capitalised word after Herr, Frau, Mr, Mrs or Ms | `<NAME>` |
+
+The command prints only counts per placeholder, never the replaced values. A broken line is reported by
+its number only. The export id is kept as a SHA-256 hash for tracing.
+
+**Known gaps:** street addresses, dates of birth, and names that are neither in the dictionary nor after
+a salutation are **not** removed (a test pins the address gap). Rules miss what they don't describe. With
+real data, the pipeline would add an NER model, a human review of every candidate before it leaves the
+export environment, a keyed hash for the ids, and a DSGVO basis for the processing: purpose, retention
+and a data processing agreement with whoever hosts the model.
+
 ## Chat API (v1)
 
 Every request carries the tenant's token: `Authorization: Bearer <token>`. Only a sha256 of the
