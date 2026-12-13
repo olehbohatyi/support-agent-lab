@@ -19,3 +19,7 @@ htmlcov/
 
 # Django
 staticfiles/
+
+# Imported dialogues may hold personal data: only the synthetic demo export is tracked.
+evals/imports/*
+!evals/imports/demo_export.jsonl
