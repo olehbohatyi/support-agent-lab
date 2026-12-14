@@ -24,11 +24,11 @@ what to say. Times are cumulative. Everything uses the synthetic demo data from 
    so the demo shows the finished report instead of waiting for it.
 
    ```bash
-   uv run python manage.py run_evals --prompt v1 --provider anthropic --judge-provider anthropic
+   uv run python manage.py run_evals --prompt v1 --provider anthropic --model claude-opus-5-5 --judge-provider anthropic
    ```
 
    ```bash
-   uv run python manage.py run_evals --prompt v2 --provider anthropic --judge-provider anthropic
+   uv run python manage.py run_evals --prompt v2 --provider anthropic --model claude-opus-5-5 --judge-provider anthropic
    ```
 
    ```bash
@@ -37,8 +37,10 @@ what to say. Times are cumulative. Everything uses the synthetic demo data from 
 
    Open the report and pick the one improvement and the one regression to talk about.
 
-4. Open three things side by side: the admin (`/admin/`), a terminal for `curl`, and the report.
-5. In the terminal, define the helpers below. `chat` sends one customer message to the current
+4. In the admin, set `provider` to `anthropic` on the active `support v1` config of Stadtwerke
+   Musterstadt (demo). If you forget, part 2 runs on the fake provider and only echoes.
+5. Open three things side by side: the admin (`/admin/`), a terminal for `curl`, and the report.
+6. In the terminal, define the helpers below. `chat` sends one customer message to the current
    conversation and prints the reply, the stop reason and the status.
 
    ```bash
@@ -57,18 +59,29 @@ what to say. Times are cumulative. Everything uses the synthetic demo data from 
            -H "Content-Type: application/json" -d @- \
        | python3 -c 'import json, sys; r = json.load(sys.stdin); print(r.get("reply")); print("->", r.get("stop_reason"), "/", r.get("status"))'
    }
-   trace() { curl -s $API/$CID -H "Authorization: Bearer $TOKEN" | python3 -m json.tool | less; }
+   trace() {
+     curl -s $API/$CID -H "Authorization: Bearer $TOKEN" | python3 -c '
+   import json, sys
+   for run in json.load(sys.stdin)["runs"]:
+       print(f"run {run["id"]}: {run["stop_reason"]}, {run["llm_calls"]} LLM calls, "
+             f"{run["total_tokens"]} tokens, {run["latency_ms"]} ms, ${run["cost_usd"]}")
+       for s in run["steps"]:
+           name = s["payload"].get("name", "")
+           print(f"  {s["index"]:>2} {s["kind"]:<12} {name:<24} {s["latency_ms"]} ms")'
+   }
    ```
 
-6. Do one full dry run out loud with a timer. In the demo itself, `start SM-1001` gives a fresh
-   conversation, so the dry run does not get in the way.
+7. Do one full dry run out loud with a timer. Part 2 has five real-model turns, each taking a few
+   seconds. If it runs over, drop the "Ja, aber Hausnummer 7" remark first. In the demo itself,
+   `start SM-1001` gives a fresh conversation, so the dry run does not get in the way.
 
 ## 1. Tenant config in the admin (0:00–0:30)
 
 Show: **Agent configs →** the `support v1` row of Stadtwerke Musterstadt (demo).
 
-- System prompt, enabled tools, `max_steps` 8, `token_budget` 20 000, hand-off rules.
-- Change `provider` from `fake` to `anthropic` and save. An empty `model` means the default model.
+- System prompt, enabled tools, `max_steps` 8, `token_budget` 20 000, handoff rules.
+- Point at `provider` (already `anthropic` from the prep): switching the LLM is this one field.
+  An empty `model` means the default model.
 - **Knowledge docs**: the tenant's FAQ articles in German and English, loaded from `kb/`.
 
 Say: "Each tenant has its own prompt, tools, limits and knowledge base. Switching the LLM is one
@@ -138,7 +151,8 @@ chat "Wie alt darf ein Zählerstand höchstens sein?"
 trace
 ```
 
-Or show **Agent runs** in the admin. Point at:
+The helper prints one line per run and one per step. For the full payloads, open **Agent runs**
+in the admin. Point at:
 
 - the steps: `llm_call`, `tool_call`, `tool_result`, each with `latency_ms`;
 - the run: `stop_reason`, `llm_calls`, input and output tokens, `cost_usd`;
