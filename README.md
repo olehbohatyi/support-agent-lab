@@ -61,13 +61,16 @@ not the agent. Verified in a fresh clone on 2026-12-13.
 ```bash
 TOKEN=$(uv run python manage.py issue_token stadtwerke-musterstadt)
 uv run python manage.py runserver &
-curl -s -X POST localhost:8000/api/v1/conversations -H "Authorization: Bearer $TOKEN" \
-  -H "Content-Type: application/json" -d '{"customer_number": "SM-1001"}'
-curl -s -X POST localhost:8000/api/v1/conversations/1/messages -H "Authorization: Bearer $TOKEN" \
+until curl -s -o /dev/null localhost:8000; do sleep 1; done   # wait until the server answers
+CID=$(curl -s -X POST localhost:8000/api/v1/conversations -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" -d '{"customer_number": "SM-1001"}' \
+  | python3 -c 'import json, sys; print(json.load(sys.stdin)["id"])')
+curl -s -X POST localhost:8000/api/v1/conversations/$CID/messages -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" -d '{"content": "Ich will mit einem Menschen sprechen"}'
 # {"reply": "Ich leite Ihr Anliegen an eine Kollegin oder einen Kollegen weiter. ...",
 #  "stop_reason": "handoff", "status": "handed_off", ...}
-curl -s localhost:8000/api/v1/conversations/1 -H "Authorization: Bearer $TOKEN"   # messages and trace
+curl -s localhost:8000/api/v1/conversations/$CID -H "Authorization: Bearer $TOKEN"   # messages and trace
+kill %1   # stop the server
 ```
 
 The hand-off above is a rule in code and works without a model. Answers from the KB, tool calls and the
@@ -350,4 +353,3 @@ uv run pytest
 ```
 
 Tests run against Postgres (the one from `docker compose`) and use the fake provider only: no network.
-
