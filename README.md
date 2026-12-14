@@ -76,7 +76,7 @@ kill %1   # stop the server
 The hand-off above is a rule in code and works without a model. Answers from the KB, tool calls and the
 confirmation step need a real model: put `ANTHROPIC_API_KEY` in `.env` and set the tenant's
 `AgentConfig.provider` to `anthropic` in the Django admin (`createsuperuser`, then `/admin/`). The full
-contract is in [Chat API](#chat-api-v1).
+contract is in [Chat API](#chat-api-v1). The full 3-minute walkthrough is in [docs/DEMO.md](docs/DEMO.md).
 
 ## Stack
 
@@ -323,6 +323,7 @@ curl -s localhost:8000/api/v1/conversations/1 -H "Authorization: Bearer $TOKEN"
 | `apps/agent/` | Context Builder, guardrails, agent loop, trace, chat service |
 | `apps/evals/` | Dataset schema, runner, checks, judge, comparison, PII scrubber |
 | `evals/` | Dataset v1, reports, the synthetic import demo |
+| `docs/DEMO.md` | The 3-minute demo script: what to show, type and say, plus fallbacks |
 | `docs/DECISIONS.md` | ADRs: one per design decision |
 | `docs/LEARNING.md` | Per issue (in Russian): what was built and why, interview questions, what production would change |
 
