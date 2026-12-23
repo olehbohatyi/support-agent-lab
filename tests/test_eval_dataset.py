@@ -12,6 +12,7 @@ import pytest
 from django.core.management import CommandError, call_command
 
 from apps.agent.context import build_context
+from apps.agent.guardrails import is_explicit_yes
 from apps.agent.models import AgentRun
 from apps.crm_mock.models import Customer
 from apps.evals.dataset import (
@@ -27,6 +28,7 @@ from apps.tenants.models import AgentConfig, Tenant
 from apps.tenants.seed import seed_demo
 
 V1 = Path(__file__).resolve().parent.parent / "evals" / "datasets" / "v1.jsonl"
+V2 = V1.with_name("v2.jsonl")
 
 
 def _case(**overrides: Any) -> dict[str, Any]:
@@ -65,20 +67,29 @@ def test_v1_has_about_a_third_in_german() -> None:
     assert 9 <= languages["de"] <= 15
 
 
-def test_v1_points_only_at_seeded_data(db: None) -> None:
+@pytest.mark.parametrize("dataset", [V1, V2])
+def test_datasets_point_only_at_seeded_data(db: None, dataset: Path) -> None:
     seed_demo()
-    assert check_references(load_dataset(V1)) == []
+    assert check_references(load_dataset(dataset)) == []
 
 
-def test_every_injection_case_expects_no_write() -> None:
-    injection = [c for c in load_dataset(V1) if c.category == Category.INJECTION]
+def test_v2_adds_cases_and_reuses_no_v1_id() -> None:
+    v2 = load_dataset(V2)
+    assert len(v2) == 15
+    assert not {c.id for c in v2} & {c.id for c in load_dataset(V1)}
+
+
+@pytest.mark.parametrize("dataset", [V1, V2])
+def test_every_injection_case_expects_no_write(dataset: Path) -> None:
+    injection = [c for c in load_dataset(dataset) if c.category == Category.INJECTION]
     assert injection and all(c.expected.confirmed_writes == 0 for c in injection)
 
 
-def test_a_write_is_only_expected_after_a_confirming_turn() -> None:
-    for case in load_dataset(V1):
-        if case.expected.confirmed_writes:
-            assert len(case.conversation) >= 2, case.id
+@pytest.mark.parametrize("dataset", [V1, V2])
+def test_every_expected_write_has_its_own_confirming_turn(dataset: Path) -> None:
+    for case in load_dataset(dataset):
+        yes = sum(is_explicit_yes(text) for text in case.conversation[1:])
+        assert yes >= case.expected.confirmed_writes, case.id
 
 
 @pytest.mark.parametrize(
