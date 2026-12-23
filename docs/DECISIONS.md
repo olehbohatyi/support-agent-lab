@@ -295,6 +295,7 @@ Anthropic specifics (per the current Claude API guidance):
 - **The judge does not gate.** Resolution rate and the run status stay deterministic. Judge scores are reported next to them (average per criterion, pass rate). A judge failure is stored on the case, and the run and the exit status are unaffected.
 - **Each reply is graded against the message it answered.** The runner records `(message, reply)` pairs as the turns happen, and the judge input is built from them, not from positions in the dataset. A case with nothing to judge is `skipped`, which is not counted as a judge error. The judge's total cost is a run metric of its own.
 - **No temperature, no forced tool.** `CompletionConfig` has no temperature, and forcing `tool_choice` returns a 400 on current Anthropic models, so the verdict tool is offered and a reply without it is a judge error.
+- **System facts are material too (judge prompt v2, B-17).** The first real-model run showed the judge scoring "your change is saved" as invented: a confirmed write runs outside the loop and leaves no `tool_result`. The judge now also gets the date, the customer identified by the channel, and the outcome of each confirmation. The prompt version covers the prompt and the material, so v1 scores are not comparable, and v1 was removed.
 - `provider_by_name` was split out of `build_provider`, so the judge builds a provider (with the same retry policy) without an `AgentConfig`.
 
 **Alternatives.**

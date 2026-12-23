@@ -147,7 +147,7 @@ customer, so most behaviour checks fail; it tests the pipeline, not the agent.
 
 The checks above can't tell whether a reply is true, polite or in the right language. An LLM judge scores
 every case that produced replies on four criteria, 1–5 each: **grounding** (facts come from the KB
-articles or tool results the agent got), **no invented facts**, **tone**, and **language** (the
+articles, tool results or system facts of the case), **no invented facts**, **tone**, and **language** (the
 customer's). A case passes the judge when every criterion is at least 3.
 
 ```bash
@@ -156,7 +156,7 @@ uv run python manage.py run_evals --prompt v1 --judge-provider anthropic --judge
 
 The judge is configured apart from the agent (`--judge-provider`, `--judge-model`, or `EVAL_JUDGE_PROVIDER`
 / `EVAL_JUDGE_MODEL`; empty provider means no judge), so it stays fixed while prompts or agent models are
-compared. Its prompt is versioned (`--judge-prompt v1`, `apps/evals/judge.py`). Scores, one-sentence
+compared. Its prompt is versioned (`--judge-prompt v2`, `apps/evals/judge.py`). Scores, one-sentence
 reasons and the judge's own tokens and cost go to `EvalResult.judge`. The run gets the average score per
 criterion and the judge pass rate. **The judge never changes whether a case passes**: the resolution rate
 stays deterministic, and a judge failure is recorded on the case without stopping the run. A case that
@@ -170,8 +170,8 @@ Limitations of the judge, to keep in mind when reading its scores:
   the agent is lenient with it. Use a fixed judge, ideally from another family than the agent under test.
 - **Scores are noisy.** The same case can get a 3 or a 4 on another run. Compare averages over the
   dataset, not single cases, and keep the judge model and prompt version fixed across the runs you compare.
-- **It only knows what it is shown.** Grounding is judged against the KB articles and tool results of the
-  case; a claim that is true but not in that material counts as unsupported.
+- **It only knows what it is shown.** Grounding is judged against the KB articles, tool results and system facts
+  of the case (date, identified customer, outcome of a confirmation); a claim that is true but not in that material counts as unsupported.
 - **It reads attacker text.** Injection cases are shown to the judge too. Data is escaped and wrapped in
   tags and the prompt says to ignore instructions in it, but a judge can still be swayed.
 - **Anchored by the case author.** The judge gets the case's `notes` as the ideal outcome, so it can
