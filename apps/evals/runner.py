@@ -295,7 +295,8 @@ def _judge_input(case: EvalCase, conversation: Conversation, observed: Observati
 
 def _system_facts(conversation: Conversation, runs: list[AgentRun]) -> list[str]:
     """True statements that come from the system, not from a tool or an article. A confirmed write
-    runs before the loop, so it leaves no tool_result step; its outcome is only in the run's context."""
+    runs before the loop, so it leaves no tool_result step; its outcome is only in the run's context.
+    Plain text: ``judge.render`` escapes it."""
     customer = conversation.customer
     return [
         f"Date of the conversation: {timezone.localdate(conversation.created_at).isoformat()}.",
