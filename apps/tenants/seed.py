@@ -190,11 +190,11 @@ def seed_demo() -> SeedResult:
                 prompt_version=version,
                 defaults={
                     "system_prompt": prompt.format(tenant=name),
-                    "provider": AgentConfig.Provider.FAKE,
                     "enabled_tools": DEFAULT_TOOLS,
                 },
-                # Only on create: a re-seed must not undo a version switched in the admin
-                # (and setting v1 active while v2 is active would break uniq_agentconfig_active).
+                # provider and is_active only on create: a re-seed (run_evals does one) must not undo
+                # what was switched in the admin, and setting v1 active while v2 is active would
+                # break uniq_agentconfig_active.
                 create_defaults={
                     "system_prompt": prompt.format(tenant=name),
                     "provider": AgentConfig.Provider.FAKE,

@@ -199,3 +199,12 @@ def test_reseeding_keeps_a_version_switched_in_the_admin(seeded: None) -> None:
     seed_demo()  # must neither raise IntegrityError nor switch the tenant back to v1
 
     assert list(configs.filter(is_active=True).values_list("prompt_version", flat=True)) == ["v2"]
+
+
+def test_reseeding_keeps_a_provider_switched_in_the_admin(seeded: None) -> None:
+    configs = AgentConfig.objects.for_tenant(Tenant.objects.get(slug="stadtwerke-musterstadt"))
+    configs.filter(prompt_version="v1").update(provider="claude_cli")
+
+    seed_demo()  # run_evals does this before every run
+
+    assert configs.get(prompt_version="v1").provider == "claude_cli"
