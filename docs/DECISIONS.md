@@ -196,6 +196,7 @@ Anthropic specifics (per the current Claude API guidance):
 - The token window bounds the **history only**. The system prompt adds the agent prompt, the rules and at most 3 x 1,500 characters of articles on top. Production would budget `system + history` together against the model's context window.
 - Not changed for P0: articles in the other language fill free top-k slots even at a low rank (a German customer may also get the English twin); a minimum rank or de-duplication by topic would save tokens.
 - Short follow-ups ("ja", "danke") are stop words and find no articles; a test pins this.
+- **Updated in B-21:** articles in the profile language used to come before all others, which hid the right German article from a customer who wrote "Abschlag" in an English message (eval case faq-07). Now the profile language multiplies the rank by 1.5: it wins near ties between an article and its translation, and a clearly better match in the other language comes first. The factor was checked on the first messages of all 45 eval cases, not tuned on real queries.
 
 ## ADR-010: Guardrails in code: confirm gate, hand-off rules, no-progress stop (B-08)
 
@@ -403,4 +404,4 @@ Anthropic specifics (per the current Claude API guidance):
 
 **Consequences.**
 - A third language needs its own word list and texts; until then such a customer gets the profile's language.
-- The knowledge-base search still prefers articles in the profile language.
+- The knowledge-base search uses the profile language only as a preference (ADR-009, B-21).
