@@ -20,6 +20,9 @@ what to say. Times are cumulative. Everything uses the synthetic demo data from 
    ```
 
 2. Put `ANTHROPIC_API_KEY` in `.env` yourself (never paste it into a chat or a commit).
+   Without a key, sign in once with `claude auth login` and use `claude_cli` instead of `anthropic`
+   everywhere below. In a check on 2026-12-23 a turn took 5–18 seconds this way, so part 2 needs
+   about 50 seconds of waiting alone.
 3. Run the real eval comparison ahead of time: 30 cases per run take minutes and cost money,
    so the demo shows the finished report instead of waiting for it.
 
