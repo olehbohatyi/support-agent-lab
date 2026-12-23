@@ -21,6 +21,7 @@ DB (ADR-002, ADR-009), why synchronous views (ADR-016).
 - [ADR-014: Run comparison as a markdown report, regressions first; prompt v2 seeded inactive (B-12)](#adr-014-run-comparison-as-a-markdown-report-regressions-first-prompt-v2-seeded-inactive-b-12)
 - [ADR-015: A rule-based PII scrubber for importing dialogues into evals (B-13)](#adr-015-a-rule-based-pii-scrubber-for-importing-dialogues-into-evals-b-13)
 - [ADR-016: Synchronous views and a hand-written loop, no agent framework (B-14)](#adr-016-synchronous-views-and-a-hand-written-loop-no-agent-framework-b-14)
+- [ADR-017: The local Claude CLI as a development provider (B-16)](#adr-017-the-local-claude-cli-as-a-development-provider-b-16)
 
 ## ADR-001: Latest stable toolchain (B-01)
 
@@ -367,3 +368,22 @@ Anthropic specifics (per the current Claude API guidance):
 - One worker handles one conversation turn at a time; throughput is worker count, scaled with processes. The limits make the worst case known.
 - Switching to async later touches the views, the provider client and the loop's call sites; the services have no HTTP types, so the agent logic itself does not change.
 - Features a framework would give (memory stores, many integrations) are not here, on purpose.
+
+## ADR-017: The local Claude CLI as a development provider (B-16)
+
+**Context.** Without an API key the agent runs only on the FakeProvider, which echoes. That blocks the demo rehearsal and any real eval run. The developer has the `claude` CLI installed and signed in.
+
+**Decision.**
+- **One more provider, `claude_cli`,** behind the same `LLMProvider` interface. It calls `claude -p` as a subprocess. The loop, guardrails, trace and evals do not know the difference.
+- **Tool calls as structured output.** The CLI cannot take our tool definitions, so they are described in the system prompt, and `--json-schema` forces the answer into `{reply, tool_calls}`. The CLI executes nothing: our loop runs the tools, with pydantic validation and the confirm gate.
+- **Each call is isolated:** `--no-session-persistence`, `--safe-mode`, no setting sources, no MCP servers, no built-in tools, an empty working directory, and an allowlisted environment without Django's secrets or `ANTHROPIC_API_KEY`. The dialogue goes through stdin.
+- **Development only:** it refuses to run unless `DJANGO_DEBUG=true`. A personal login must not serve customers.
+
+**Alternatives.**
+- Expose our tools to the CLI over MCP: the CLI would then run its own agent loop, and the hand-written loop, its limits and its trace would be bypassed.
+- Parse tool calls out of free text: no schema check, and it breaks on wording.
+
+**Consequences.**
+- Not the same system as the API: tool calls go through a prompt and a schema, the CLI adds its own overhead, and thinking blocks are not replayed. Compare eval runs only within one provider.
+- Slower than an API call, because every call starts a process.
+- `cost_usd` is an estimate at API list prices, not what the login is charged.

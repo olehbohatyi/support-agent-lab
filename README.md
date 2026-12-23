@@ -75,7 +75,8 @@ kill %1   # stop the server
 
 The hand-off above is a rule in code and works without a model. Answers from the KB, tool calls and the
 confirmation step need a real model: put `ANTHROPIC_API_KEY` in `.env` and set the tenant's
-`AgentConfig.provider` to `anthropic` in the Django admin (`createsuperuser`, then `/admin/`). The full
+`AgentConfig.provider` to `anthropic` in the Django admin (`createsuperuser`, then `/admin/`). Without a key,
+`claude_cli` runs the same agent through a locally installed and signed-in `claude` CLI (development only). The full
 contract is in [Chat API](#chat-api-v1). The full 3-minute walkthrough is in [docs/DEMO.md](docs/DEMO.md).
 
 ## Stack
@@ -120,6 +121,7 @@ uv run python manage.py validate_dataset evals/datasets/v1.jsonl --check-refs
 ```bash
 uv run python manage.py run_evals --prompt v1                          # the provider in each tenant's config
 uv run python manage.py run_evals --prompt v1 --provider anthropic --model claude-opus-5-5   # needs ANTHROPIC_API_KEY
+uv run python manage.py run_evals --prompt v1 --provider claude_cli    # local `claude` CLI, no key
 uv run python manage.py run_evals --prompt v1 --cases faq-01,address-01
 ```
 
@@ -334,7 +336,7 @@ curl -s localhost:8000/api/v1/conversations/1 -H "Authorization: Bearer $TOKEN"
 - **No production experience with customer data on my side.** The PII scrubber shows how such a pipeline
   would start; it has not seen a real export, and it misses addresses and unknown names.
 - **No real-model eval report yet.** `compare_evals` and prompt v2 exist, but the v1-vs-v2 report on a real
-  model needs an API key and a manual run; until it is in `evals/reports/`, there is no claim that v2 is better.
+  model needs a manual run; until it is in `evals/reports/`, there is no claim that v2 is better.
 - **Not a product and not a copy of anyone's.** It does not reproduce any company's internal design; it is
   my own take on the problem.
 - **Synchronous and simple on purpose:** no streaming, no async views, no task queue, no vector database,

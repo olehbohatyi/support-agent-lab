@@ -32,6 +32,8 @@ Oleh reviews the diff and must be able to explain every file.
 - Every data access goes through `for_tenant(tenant)`. No cross-tenant queries.
 - Write tools require a confirm gate stored in conversation state. Tools are idempotent.
 - LLM access only through the LLMProvider interface. Tests use FakeProvider, no network.
+- Local runs on a real model use the `claude_cli` provider (`claude -p`, no API key, no saved session).
+  It works only with `DJANGO_DEBUG=true`; tests stub the subprocess.
 - Secrets only via env; keep `.env.example` current; never commit keys.
 - Logs and fixtures contain no real personal data.
 
@@ -40,6 +42,7 @@ Oleh reviews the diff and must be able to explain every file.
 - `uv sync` — install
 - `uv run python manage.py migrate`
 - `uv run pytest`
+- `uv run python manage.py llm_ping --provider claude_cli` — one real model call through the local CLI
 - `uv run ruff check . && uv run ruff format --check .`
 
 ## Decisions
