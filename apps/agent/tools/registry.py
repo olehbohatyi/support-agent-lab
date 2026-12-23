@@ -27,6 +27,7 @@ from typing import Any
 from django.db import transaction
 from pydantic import BaseModel, ConfigDict, ValidationError
 
+from apps.agent.language import Language
 from apps.agent.llm.base import ToolCall, ToolSpec
 from apps.agent.models import ToolInvocation
 from apps.conversations.models import Conversation
@@ -51,6 +52,7 @@ class ToolContext:
     tenant: Tenant
     conversation: Conversation
     customer: Customer | None
+    language: Language = "de"  # of the fixed texts the customer sees
 
     def require_customer(self) -> Customer:
         if self.customer is None:

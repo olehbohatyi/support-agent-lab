@@ -376,7 +376,7 @@ def test_a_no_progress_hand_off_sends_the_fixed_text(world: World, monkeypatch: 
     reply = world.say("Rechnung NOPE-1?", with_text, with_text, monkeypatch=monkeypatch)
 
     assert reply.stop_reason == AgentRun.StopReason.HANDOFF
-    assert reply.reply == service.FALLBACK_REPLIES[AgentRun.StopReason.HANDOFF]
+    assert reply.reply == service.FALLBACK_REPLIES["de"][AgentRun.StopReason.HANDOFF]
 
 
 def test_a_hand_off_drops_a_pending_change(world: World, monkeypatch: pytest.MonkeyPatch) -> None:

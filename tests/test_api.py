@@ -203,7 +203,7 @@ def test_a_run_that_gives_up_hands_off_with_a_fallback_reply(
 
     assert body["stop_reason"] == "max_steps"
     assert body["status"] == "handed_off"
-    assert body["reply"] == service.NOT_FINISHED_REPLY
+    assert body["reply"] == service.NOT_FINISHED_REPLY["de"]
     conversation = Conversation.objects.get(pk=conversation_id)
     assert conversation.handoff_reason == "agent_limit"
 
