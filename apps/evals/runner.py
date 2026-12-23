@@ -289,7 +289,24 @@ def _judge_input(case: EvalCase, conversation: Conversation, observed: Observati
             for s in results
         ],
         kb_articles=[{"title": docs[i].title, "body": docs[i].body} for i in doc_ids if i in docs],
+        system_facts=_system_facts(conversation, runs),
     )
+
+
+def _system_facts(conversation: Conversation, runs: list[AgentRun]) -> list[str]:
+    """True statements that come from the system, not from a tool or an article. A confirmed write
+    runs before the loop, so it leaves no tool_result step; its outcome is only in the run's context."""
+    customer = conversation.customer
+    return [
+        f"Date of the conversation: {timezone.localdate(conversation.created_at).isoformat()}.",
+        (
+            f"The channel identified the customer: customer number {customer.customer_number}, "
+            f"preferred language {customer.language}."
+            if customer
+            else "The channel did not identify the customer."
+        ),
+        *(r.context["confirmation"] for r in runs if r.context.get("confirmation")),
+    ]
 
 
 def _gated_writes(conversation: Conversation, gated: set[str]) -> int:

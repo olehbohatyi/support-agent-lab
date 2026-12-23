@@ -4,7 +4,7 @@ from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError, CommandParser
 
 from apps.evals.dataset import DatasetError
-from apps.evals.judge import CRITERIA, JudgeConfig
+from apps.evals.judge import CRITERIA, DEFAULT_JUDGE_PROMPT, JudgeConfig
 from apps.evals.runner import EvalRunError, EvalSetupError, RunOptions, run_evals
 
 
@@ -33,7 +33,9 @@ class Command(BaseCommand):
         parser.add_argument(
             "--judge-model", default=settings.EVAL_JUDGE_MODEL, help="Judge model; default: EVAL_JUDGE_MODEL"
         )
-        parser.add_argument("--judge-prompt", default="v1", help="Judge prompt version (default: v1)")
+        parser.add_argument(
+            "--judge-prompt", default=DEFAULT_JUDGE_PROMPT, help="Judge prompt version (default: %(default)s)"
+        )
 
     def handle(
         self,

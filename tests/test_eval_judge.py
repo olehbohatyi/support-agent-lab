@@ -9,6 +9,7 @@ from typing import Any
 
 import pytest
 from django.core.management import call_command
+from django.utils import timezone
 
 from apps.agent import service
 from apps.agent.llm.base import LLMProvider
@@ -34,7 +35,7 @@ from apps.knowledge.models import KnowledgeDoc
 from apps.tenants.models import AgentConfig, Tenant
 
 V1 = Path(__file__).resolve().parent.parent / "evals" / "datasets" / "v1.jsonl"
-CONFIG = JudgeConfig(provider="fake", model="judge-model", prompt_version="v1")
+CONFIG = JudgeConfig(provider="fake", model="judge-model", prompt_version="v2")
 
 
 def _verdict(**scores: int) -> dict[str, Any]:
@@ -48,6 +49,7 @@ def _input(**changes: Any) -> JudgeInput:
         "turns": [("Ist meine Rechnung bezahlt?", "Die Rechnung SM-R-9001 über 84,20 € ist noch offen.")],
         "tool_results": [{"name": "get_invoice_status", "ok": True, "content": '{"status": "open"}'}],
         "kb_articles": [{"title": "Zahlung", "body": "Wir buchen am 15. ab."}],
+        "system_facts": ["Date of the conversation: 2026-12-01."],
     }
     return JudgeInput(**(fields | changes))
 
@@ -63,7 +65,7 @@ def test_a_verdict_is_parsed_and_the_pass_is_computed_from_the_scores() -> None:
     assert verdict.reasons["tone"] == "tone reason"
     assert verdict.passed
     call = provider.calls[0]
-    assert call.config.system == JUDGE_PROMPTS["v1"]
+    assert call.config.system == JUDGE_PROMPTS["v2"]
     assert call.config.model == "judge-model"  # the judge's own model, not the agent's
     assert [t.name for t in call.tools] == ["record_verdict"]
 
@@ -208,15 +210,15 @@ def test_judge_scores_are_written_to_the_eval_result(db: None, monkeypatch: pyte
             dataset=V1,
             prompt_version="v1",
             case_ids=frozenset({"handoff-01"}),
-            judge=JudgeConfig(provider="fake", model="", prompt_version="v1"),
+            judge=JudgeConfig(provider="fake", model="", prompt_version="v2"),
         )
     )
 
-    assert (run.judge_provider, run.judge_model, run.judge_prompt_version) == ("fake", "fake-model", "v1")
+    assert (run.judge_provider, run.judge_model, run.judge_prompt_version) == ("fake", "fake-model", "v2")
     result = run.results.get()
     assert result.judge["scores"] == dict.fromkeys(CRITERIA, 5) | {"tone": 4}
     assert result.judge["reasons"]["tone"] == "tone reason"
-    assert result.judge["prompt_version"] == "v1"
+    assert result.judge["prompt_version"] == "v2"
     assert result.judge_passed is True
     assert run.metrics["judge"]["avg_scores"]["tone"] == 4
 
@@ -280,6 +282,42 @@ def test_the_judge_sees_the_tool_results_and_kb_articles_of_the_case(
     assert run.results.get().judge_passed is True
 
 
+@pytest.mark.parametrize(
+    ("answer", "made"),
+    [("Ja bitte", True), ("Nein", False)],
+)
+def test_the_judge_sees_what_the_customer_confirmed(
+    db: None, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, answer: str, made: bool
+) -> None:
+    """A confirmed write runs outside the loop and leaves no tool_result, so without the system
+    facts the judge scores "your change is saved" as invented."""
+    address = {"contract_number": "SM-V-5001", "street": "Lindenweg 3", "postal_code": "12345"}
+    agent = FakeProvider.scripted(
+        [
+            fake_tool_call("change_billing_address", address | {"city": "Musterstadt"}),
+            fake_text("Kann ich sonst noch helfen?"),
+        ]
+    )
+
+    def make_loop(config: AgentConfig) -> AgentLoop:
+        return AgentLoop.from_agent_config(config, provider=agent, registry=default_registry())
+
+    monkeypatch.setattr(service, "make_loop", make_loop)
+    judge_provider = _judge_provider(monkeypatch, [fake_tool_call("record_verdict", _verdict())])
+    line = next(x for x in V1.read_text().splitlines() if '"id": "address-01"' in x)
+    dataset = tmp_path / "one.jsonl"
+    dataset.write_text(line.replace('Ja bitte"]', f'{answer}"]'))
+    run = run_evals(RunOptions(dataset=dataset, prompt_version="v1", judge=CONFIG))
+
+    text = judge_provider.calls[0].messages[0].content
+    facts = text.split("<system_facts>")[1].split("</system_facts>")[0]
+    assert ("the change was made (change_billing_address)" in facts) is made
+    assert ("it was cancelled" in facts) is not made
+    assert "customer number SM-1001, preferred language de" in facts
+    created = run.results.get().conversation.created_at
+    assert timezone.localdate(created).isoformat() in facts
+
+
 def test_judge_setup_errors(db: None) -> None:
     with pytest.raises(EvalSetupError, match="judge prompt version 'v9'"):
         run_evals(
@@ -287,7 +325,7 @@ def test_judge_setup_errors(db: None) -> None:
         )
     with pytest.raises(EvalSetupError, match="judge provider 'gpt'"):
         run_evals(
-            RunOptions(dataset=V1, prompt_version="v1", judge=JudgeConfig("gpt", "", "v1")),
+            RunOptions(dataset=V1, prompt_version="v1", judge=JudgeConfig("gpt", "", "v2")),
         )
 
 
@@ -299,7 +337,7 @@ def test_the_command_runs_the_judge_and_prints_its_scores(db: None, monkeypatch:
     )
 
     text = out.getvalue()
-    assert "judge v1 on fake/fake-model" in text
+    assert "judge v2 on fake/fake-model" in text
     assert "judge 4/5/5/5" in text
     assert "pass rate 1.0" in text
 
