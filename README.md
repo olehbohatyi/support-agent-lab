@@ -92,6 +92,7 @@ uv run python manage.py load_kb stadtwerke-musterstadt kb/stadtwerke-musterstadt
 ```
 
 Search is Postgres full-text search (German and English stemming), no vector database.
+Articles in the customer's language are preferred, but a clearly better match in the other language wins.
 For each customer message the Context Builder puts the top 3 matching articles, the tenant's
 rules and the customer number into the system prompt, and keeps the newest part of the
 dialogue that fits a token estimate. The run stores the exact system prompt and which
@@ -341,8 +342,6 @@ curl -s localhost:8000/api/v1/conversations/1 -H "Authorization: Bearer $TOKEN"
   [30 of 30](evals/reports/2026-12-23-claude-opus-5-5-cli-v1-vs-v2.md). On the
   [harder cases](evals/reports/2026-12-23-claude-opus-5-5-cli-hard-cases-run1.md) v2 invents less in both
   runs, but mostly in one case. v1 stays active.
-- **Known gap in the knowledge-base search:** a German keyword in an English customer's message can miss the
-  matching German article, because articles in the profile language always come first.
 - **Not a product.** It is my own take on the problem.
 - **Synchronous and simple on purpose:** no streaming, no async views, no task queue, no vector database,
   no agent framework. Each is a deliberate cut, explained in `docs/DECISIONS.md` (ADR-005, ADR-009, ADR-016).
