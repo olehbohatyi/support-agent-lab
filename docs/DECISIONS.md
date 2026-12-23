@@ -229,6 +229,8 @@ Anthropic specifics (per the current Claude API guidance):
 - The rule hand-off is one transaction with the stored messages and builds no provider (a missing API key cannot break it).
 - A second write call while a change waits returns "not requested" instead of a failure, so it does not count toward `no_progress`. A `no_progress` hand-off sends the fixed hand-off text, and any hand-off from the loop clears the pending action.
 
+**Revised in B-23.** A hand-off wins over a write in the same model reply, in either order. A write call after `handoff_to_human` returns "not requested" (before, the gate overwrote `handed_off` with `awaiting_confirmation`, and no person took over). `handoff_to_human` itself drops a pending action, like the other hand-offs. The dropped change is not lost: it is in the run trace, next to the summary for the person.
+
 ## ADR-011: Eval dataset v1 as validated JSONL of customer turns (B-09)
 
 **Context.** The evals (B-10..B-12) must show whether a new prompt is measurably better and whether it broke anything. They need a fixed set of dialogues with expectations a program can check, in German and English, covering the risky paths (writes, hand-off, injection), not only FAQ.
