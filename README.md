@@ -1,5 +1,12 @@
 # support-agent-lab
 
+[![Python 3.14+](https://img.shields.io/badge/python-3.14%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
+[![Django 6.1](https://img.shields.io/badge/django-6.1-092E20?logo=django&logoColor=white)](https://www.djangoproject.com/)
+[![PostgreSQL 19](https://img.shields.io/badge/postgresql-19-4169E1?logo=postgresql&logoColor=white)](https://www.postgresql.org/)
+[![Pydantic v2](https://img.shields.io/badge/pydantic-v2-E92063?logo=pydantic&logoColor=white)](https://docs.pydantic.dev/)
+[![Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)](https://github.com/astral-sh/ruff)
+[![License: MIT](https://img.shields.io/badge/license-MIT-yellow)](LICENSE)
+
 A multi-tenant Django service with an AI customer-support agent for a made-up
 German energy supplier. It has a hand-written agent loop, tool calling over a mock CRM, guardrails in
 code, a knowledge base on Postgres full-text search, and an eval system that compares prompt versions.
@@ -359,3 +366,7 @@ uv run pytest
 ```
 
 Tests run against Postgres (the one from `docker compose`) and use the fake provider only: no network.
+
+## License
+
+[MIT](LICENSE)
