@@ -335,8 +335,8 @@ curl -s localhost:8000/api/v1/conversations/1 -H "Authorization: Bearer $TOKEN"
   The German texts were checked by a model, not by a native speaker. Nothing here ran for a real customer.
 - **No production experience with customer data on my side.** The PII scrubber shows how such a pipeline
   would start; it has not seen a real export, and it misses addresses and unknown names.
-- **No real-model eval report yet.** `compare_evals` and prompt v2 exist, but the v1-vs-v2 report on a real
-  model needs a manual run; until it is in `evals/reports/`, there is no claim that v2 is better.
+- **No proof that prompt v2 is better.** In the [real-model report](evals/reports/2026-12-23-claude-opus-5-5-cli-v1-vs-v2.md)
+  both prompts pass 30 of 30 cases, so the dataset is too easy for this model to tell them apart. v1 stays active.
 - **Not a product and not a copy of anyone's.** It does not reproduce any company's internal design; it is
   my own take on the problem.
 - **Synchronous and simple on purpose:** no streaming, no async views, no task queue, no vector database,
