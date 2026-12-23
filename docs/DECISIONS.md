@@ -123,7 +123,7 @@ Anthropic specifics (per the current Claude API guidance):
 - Logs are JSON (`LOG_FORMAT=json`) with ids, kinds, tool names, tokens and latency, never message text or tool arguments.
 
 **Alternatives.**
-- A wall-clock limit per run: the provider already has a timeout and retry budget; steps and tokens are what cost money.
+- A wall-clock limit per run: the provider already has a timeout and retry budget; steps and tokens are what cost money. (Added later, see B-24 below.)
 - Storing the trace only in logs: logs are sampled and rotated, and there would be no way to rebuild a run for debugging or evals.
 - Letting the loop raise on provider errors: the API layer would need the same mapping everywhere; a run with `error` keeps the trace complete.
 
@@ -137,6 +137,12 @@ Anthropic specifics (per the current Claude API guidance):
 - Runs and tool invocations are view-only in the admin. Staff admin sees all tenants on purpose; tenant-facing access is the API (B-06), scoped with `for_tenant()`.
 - `LOG_FORMAT` accepts only `plain` or `json`; anything else stops startup.
 - Left for B-06: a customer-facing message for `max_steps`, `budget_exceeded` and `error` (the run's `reply` is empty there), and whether the API dedupes on `request_id` (not unique now, so a retried request makes a second run).
+
+**Revised in B-24: a run has a time limit.** The provider bounds one call (90 s with retries), not a run: 8 calls could take 12 minutes, while a conversation claim counts as dead after 5 (ADR-008). A second message could then have run next to the first.
+- `RunLimits.max_seconds = 150`, checked like the token budget: before every call, and after a reply that asks for tools. A late final answer is still returned. The worst case is 150 s plus one 90 s call = 240 s, plus the tools; a test pins this below the claim's 5 minutes.
+- The stop reason is `budget_exceeded` with `run.error = "time limit of 150 s reached"`. A new stop reason would change the API contract, and the caller does the same thing in both cases: hand off.
+- A constant, not an `AgentConfig` field: it depends on the claim timeout, so a tenant must not be able to raise it.
+- Not covered: the SDK timeout applies to connecting and to each read, so a response that trickles in could exceed 60 s. Responses are not streamed, so this is unlikely; a hard limit would need the call to run in a separate thread.
 
 ## ADR-008: Chat API, tenant tokens and agent fallbacks (B-06)
 

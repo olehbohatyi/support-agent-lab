@@ -287,6 +287,7 @@ curl -s -X POST localhost:8000/api/v1/conversations/1/messages \
 ```
 
 - `stop_reason`: `final_answer`, `handoff`, `awaiting_confirmation`, `max_steps`, `budget_exceeded`, `error`.
+  `budget_exceeded` covers tokens and time (a run stops after 150 seconds, plus at most one model call).
   When the agent gives up (the last three), the reply is a fixed fallback and the conversation is handed off.
 - `X-Request-ID` is optional. A retry with the same id returns the first reply with `200` and
   `"replayed": true`; the agent and its write tools do not run again. The id is echoed in the response header.
