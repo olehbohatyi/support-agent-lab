@@ -215,11 +215,14 @@ class HandoffArgs(ToolArgs):
 
 def handoff_to_human(ctx: ToolContext, args: HandoffArgs) -> dict[str, Any]:
     conversation = ctx.conversation
+    conversation.pending_action = None  # a person takes over; nothing waits for a yes any more
     conversation.status = Conversation.Status.HANDED_OFF
     # Stored on the conversation so the human agent sees why and what happened so far.
     conversation.handoff_reason = args.reason
     conversation.handoff_summary = args.summary
-    conversation.save(update_fields=["status", "handoff_reason", "handoff_summary", "updated_at"])
+    conversation.save(
+        update_fields=["pending_action", "status", "handoff_reason", "handoff_summary", "updated_at"]
+    )
     return {"handed_off": True, "reason": args.reason}
 
 

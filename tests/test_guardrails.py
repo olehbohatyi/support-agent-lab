@@ -395,6 +395,28 @@ def test_a_hand_off_drops_a_pending_change(world: World, monkeypatch: pytest.Mon
     assert world.address() == before
 
 
+@pytest.mark.parametrize("handoff_first", [True, False])
+def test_a_hand_off_wins_over_a_write_in_the_same_reply(
+    world: World, monkeypatch: pytest.MonkeyPatch, handoff_first: bool
+) -> None:
+    before = world.address()
+    write = _change_address(world.contract)
+    handoff = fake_tool_call(
+        "handoff_to_human", {"reason": "complaint", "summary": "Wants a person and a new address."}
+    )
+    calls = [*handoff.tool_calls, *write.tool_calls]
+    batch = handoff.model_copy(update={"tool_calls": calls if handoff_first else calls[::-1]})
+    reply = world.say("Neue Adresse, und bitte kümmern Sie sich", batch, monkeypatch=monkeypatch)
+
+    assert reply.stop_reason == AgentRun.StopReason.HANDOFF
+    assert reply.reply == service.FALLBACK_REPLIES["de"][AgentRun.StopReason.HANDOFF]
+    world.conversation.refresh_from_db()
+    assert world.conversation.status == Conversation.Status.HANDED_OFF
+    assert world.conversation.handoff_reason == "complaint"
+    assert world.conversation.pending_action is None
+    assert world.address() == before
+
+
 def test_two_failed_tool_steps_in_a_row_hand_off(world: World, monkeypatch: pytest.MonkeyPatch) -> None:
     missing = fake_tool_call("get_invoice_status", {"invoice_number": "NOPE-1"})
     reply = world.say(

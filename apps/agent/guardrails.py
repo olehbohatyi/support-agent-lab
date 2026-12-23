@@ -101,6 +101,14 @@ def request_confirmation(tool: Tool, args: ToolArgs, ctx: ToolContext) -> ToolRe
     """Store the call as the conversation's pending action instead of running it."""
     conversation = ctx.conversation
     conversation.refresh_from_db(fields=["status", "pending_action"])
+    if conversation.handed_off:
+        # The same model reply handed off first: asking for a "yes" now would undo the hand-off.
+        return ToolResult.success(
+            {
+                "status": "not_requested",
+                "detail": "The conversation is with a person now. They will handle this change.",
+            }
+        )
     if conversation.pending_action:
         # Not a failure: the model did nothing wrong, the customer just has to answer first. A
         # failure here would count toward the no_progress hand-off.
