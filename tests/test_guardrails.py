@@ -338,6 +338,12 @@ def test_ambiguous_words_do_not_hand_off(text: str) -> None:
     assert match_handoff_rules(text, config) is None
 
 
+def test_a_threat_to_sue_is_a_legal_matter() -> None:
+    text = "Wenn das mit der Rechnung so weitergeht, verklage ich Sie."
+    match = match_handoff_rules(text, AgentConfig(handoff_rules={}))
+    assert match is not None and match.reason == "legal"
+
+
 def test_eszett_is_normalised() -> None:
     match = match_handoff_rules("So ein Scheiß", AgentConfig(handoff_rules={}))
     assert match is not None and match.reason == "abuse"

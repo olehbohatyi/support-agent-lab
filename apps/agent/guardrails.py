@@ -215,6 +215,7 @@ DEFAULT_KEYWORDS: dict[str, list[str]] = {
         "rechtsanwalt",
         "klage",
         "verklagen",
+        "verklage",
         "vor gericht",
         "gerichtlich",
         "verbraucherzentrale",
