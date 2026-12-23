@@ -134,6 +134,30 @@ def test_the_customers_language_comes_first(tenants: tuple[Tenant, Tenant]) -> N
     assert search_kb(alpha, "Gas", language="en")[0].source_path == "outage.en.md"
 
 
+@pytest.mark.parametrize(
+    ("question", "profile", "expected"),
+    [
+        # A German keyword in an English message: only the German article knows "Abschlag".
+        ("is my Abschlag due on the 1st, and what is the lowest I can set it to?", "en", "abschlag.de.md"),
+        # An English message with a German profile.
+        ("How do I change my monthly installment?", "de", "installment.en.md"),
+    ],
+)
+def test_a_clearly_better_match_in_the_other_language_is_found(
+    tenants: tuple[Tenant, Tenant], question: str, profile: str, expected: str
+) -> None:
+    alpha, _ = tenants
+    assert search_kb(alpha, question, language=profile)[0].source_path == expected
+
+
+def test_a_slightly_better_match_in_the_other_language_does_not_win(tenants: tuple[Tenant, Tenant]) -> None:
+    alpha, _ = tenants
+    question = "how much notice do I need for the Kündigung? i signed up last year"
+    ranked = [h.source_path for h in search_kb(alpha, question)]
+    assert ranked.index("kuendigung.de.md") < ranked.index("cancellation.en.md")
+    assert search_kb(alpha, question, language="en")[0].source_path == "cancellation.en.md"
+
+
 def test_top_k_is_respected(tenants: tuple[Tenant, Tenant]) -> None:
     alpha, _ = tenants
     assert len(search_kb(alpha, "Zählerstand Abschlag Umzug Zahlung Kündigung Störung", k=2)) == 2
