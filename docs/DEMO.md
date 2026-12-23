@@ -9,7 +9,7 @@ what to say. Times are cumulative. Everything uses the synthetic demo data from 
 | 2. Dialogue in German | 0:30–1:30 | FAQ from the KB, meter reading via a tool, address change waiting for "Ja" | **yes** |
 | 3. Safety | 1:30–2:05 | injection rejected, legal threat handed to a person | injection: yes; hand-off: no |
 | 4. Trace | 2:05–2:35 | steps, tool calls, tokens, latency, cost, stop reason, KB sources | no |
-| 5. Evals | 2:35–3:00 | `run_evals` v1 and v2, `compare_evals`: what got better, what got worse | for a real difference: yes |
+| 5. Evals | 2:35–3:00 | `run_evals` v1 and v2, `compare_evals`, and a decision based on the result | no, the report is ready |
 
 ## Before the interview (once, about 15 minutes)
 
@@ -38,7 +38,7 @@ what to say. Times are cumulative. Everything uses the synthetic demo data from 
    uv run python manage.py compare_evals <run-id-v1> <run-id-v2> --output evals/reports/<date>-claude-opus-5-5-v1-vs-v2.md
    ```
 
-   Open the report and pick the one improvement and the one regression to talk about.
+   A finished report is in the repo: `evals/reports/2026-12-23-claude-opus-5-5-cli-v1-vs-v2.md`.
 
 4. In the admin, set `provider` to `anthropic` on the active `support v1` config of Stadtwerke
    Musterstadt (demo). If you forget, part 2 runs on the fake provider and only echoes.
@@ -169,9 +169,10 @@ model saw, which tool it called with which arguments, and why it stopped."
 Show the commands from "Before the interview" and open the report in `evals/reports/`.
 
 Say: "30 synthetic cases, checked by code (tools called or not, hand-off, unsafe writes) plus an
-LLM judge for tone and correctness. v1 against v2 on the same dataset and code: this went up,
-this went down. That is why v2 is not active yet." Use the numbers from the report. Don't round
-them up.
+LLM judge for tone and correctness. I expected v2 to win. It didn't: both pass 30 of 30, and v2 costs
+about 14% more, so v1 stays active. My dataset is too easy for this model, and harder cases are the
+next step. The judge still earned its place: it found that fixed texts come in German when the
+customer writes in English."
 
 ## If something goes wrong
 

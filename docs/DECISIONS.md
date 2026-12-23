@@ -326,7 +326,7 @@ Anthropic specifics (per the current Claude API guidance):
 - Fail the command on regressions (a CI gate): useful later with thresholds; for now the report informs a human decision.
 
 **Consequences.**
-- The real v1 vs v2 report needs a run on a real model (`ANTHROPIC_API_KEY`) and is done by hand; it is saved under `evals/reports/` with date and model.
+- The real v1 vs v2 report is run by hand and saved under `evals/reports/` with date and model. The first one (2026-12-23, Claude Opus 5.5 through the CLI) shows no measurable difference: 30 of 30 for both, v2 about 14% more expensive. v1 stays active.
 - On the FakeProvider both prompts give identical results; the end-to-end test proves the pipeline only.
 - One run per prompt: a single flipped case may be model noise. The report lists cases so they can be re-run.
 
