@@ -18,7 +18,7 @@ class Command(BaseCommand):
     def add_arguments(self, parser: CommandParser) -> None:
         parser.add_argument("--prompt", required=True, help="Prompt version of the 'support' agent, e.g. v1")
         parser.add_argument(
-            "--provider", help="Override the provider (fake, anthropic); default: the config's"
+            "--provider", help="Override the provider (fake, anthropic, claude_cli); default: the config's"
         )
         parser.add_argument("--model", help="Override the model")
         parser.add_argument(
@@ -28,7 +28,7 @@ class Command(BaseCommand):
         parser.add_argument(
             "--judge-provider",
             default=settings.EVAL_JUDGE_PROVIDER,
-            help="LLM judge provider (anthropic, fake); default: EVAL_JUDGE_PROVIDER; empty = no judge",
+            help="Judge provider (anthropic, claude_cli, fake); default: EVAL_JUDGE_PROVIDER, empty: none",
         )
         parser.add_argument(
             "--judge-model", default=settings.EVAL_JUDGE_MODEL, help="Judge model; default: EVAL_JUDGE_MODEL"

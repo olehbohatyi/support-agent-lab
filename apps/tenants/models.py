@@ -96,6 +96,7 @@ class AgentConfig(TenantScopedModel):
     class Provider(models.TextChoices):
         FAKE = "fake", "Fake (tests, no network)"
         ANTHROPIC = "anthropic", "Anthropic"
+        CLAUDE_CLI = "claude_cli", "Local Claude CLI (development only)"
 
     name = models.CharField(max_length=100, default="support")
     prompt_version = models.CharField(max_length=20, default="v1")
