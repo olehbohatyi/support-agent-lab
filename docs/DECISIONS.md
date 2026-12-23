@@ -65,7 +65,7 @@ DB (ADR-002, ADR-009), why synchronous views (ADR-016).
 
 ## ADR-005: Own LLM gateway instead of a framework (B-03)
 
-**Context.** The role asks for an architecture across different LLMs. The agent loop (B-05) and the eval runner (B-10) must run the same code against a fake model in tests and a real one in demos.
+**Context.** The agent should work with different LLMs. The agent loop (B-05) and the eval runner (B-10) must run the same code against a fake model in tests and a real one in demos.
 
 **Decision.** A small gateway in `apps/agent/llm/`:
 - provider-neutral pydantic types (`LLMMessage`, `ToolSpec`, `LLMResponse`, `StopReason`, `Usage`) and an `LLMProvider` protocol with a single `complete()` method;
@@ -352,7 +352,7 @@ Anthropic specifics (per the current Claude API guidance):
 
 ## ADR-016: Synchronous views and a hand-written loop, no agent framework (B-14)
 
-**Context.** An agent reply takes seconds: one to a few model calls plus tool calls. The usual answers are async views, streaming, a task queue, or an agent framework that brings all of these. This project has to be explainable end to end in an interview, and its load is a demo.
+**Context.** An agent reply takes seconds: one to a few model calls plus tool calls. The usual answers are async views, streaming, a task queue, or an agent framework that brings all of these. This project should stay small enough to understand end to end, and its load is a demo.
 
 **Decision.**
 - **Synchronous Django views and a synchronous loop.** One request = one agent run inside the request, under a per-conversation claim (ADR-008). The provider call has a timeout and bounded retries (ADR-005), and the loop has a step and token budget (ADR-007), so a request's time is bounded.
@@ -363,7 +363,7 @@ Anthropic specifics (per the current Claude API guidance):
 - ASGI with async views and an async provider client: more concurrent conversations per worker, since a worker waits on the model most of the time. Worth it under real load; here it would double the surface (sync ORM in async code, async tests) without a measurable benefit.
 - Streaming (SSE): the customer sees text sooner. It complicates the confirm gate and the trace (a reply can be cut mid-stream) and a JSON contract; it is the first thing to add for a real web chat.
 - A task queue for runs: needed when runs get long (slow tools, several agents) or for channels like e-mail where nobody waits. For a chat with bounded runs it adds a broker and polling without need.
-- An agent framework: faster to start and gives integrations, but hides the request shape, the loop's stop conditions and retries, which are what an interview asks about (ADR-005).
+- An agent framework: faster to start and gives integrations, but hides the request shape, the loop's stop conditions and retries, which are the parts worth owning here (ADR-005).
 
 **Consequences.**
 - One worker handles one conversation turn at a time; throughput is worker count, scaled with processes. The limits make the worst case known.
@@ -372,7 +372,7 @@ Anthropic specifics (per the current Claude API guidance):
 
 ## ADR-017: The local Claude CLI as a development provider (B-16)
 
-**Context.** Without an API key the agent runs only on the FakeProvider, which echoes. That blocks the demo rehearsal and any real eval run. The developer has the `claude` CLI installed and signed in.
+**Context.** Without an API key the agent runs only on the FakeProvider, which echoes. That blocks the demo and any real eval run. The developer has the `claude` CLI installed and signed in.
 
 **Decision.**
 - **One more provider, `claude_cli`,** behind the same `LLMProvider` interface. It calls `claude -p` as a subprocess. The loop, guardrails, trace and evals do not know the difference.

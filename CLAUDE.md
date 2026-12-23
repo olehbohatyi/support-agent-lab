@@ -1,12 +1,12 @@
 # support-agent-lab: rules for Claude Code
 
 ## Context
-Learning/portfolio project by Oleh. Goal: a Django service showing an AI support agent
+Personal project by Oleh. Goal: a Django service showing an AI support agent
 (agent loop, tool calling, context management, multi-provider LLM gateway, evals).
 The PRD is the source of truth (scope P0/P1/P2, issues B-01..B-15). Do not add features
 beyond the PRD without asking. Data is synthetic only. Never claim production use.
 
-Tracking: Linear project "Interview Prep — Lime Connect (AI Engineer)", team OLE.
+Tracking: Linear, team OLE.
 Issue titles carry the PRD key, e.g. "[B-05] Agent loop" (OLE-56).
 
 ## Workflow
@@ -19,10 +19,10 @@ Issue titles carry the PRD key, e.g. "[B-05] Agent loop" (OLE-56).
 ## Teach mode (mandatory)
 After each issue, append to `docs/LEARNING.md` (in Russian):
 1. What was built and why this design.
-2. The 3 questions an interviewer may ask about it, with short answers.
+2. 3 self-check questions about it, with short answers.
 3. What would change in production.
 Explain non-obvious Python/Django parts in code comments sparingly, in English.
-Oleh reviews the diff and must be able to explain every file.
+Oleh reviews every diff.
 
 ## Architecture rules
 - Python 3.14 (latest stable), type hints everywhere, pydantic v2 for DTOs and tool schemas.
@@ -50,5 +50,4 @@ Record non-trivial choices in `docs/DECISIONS.md` (context, decision, alternativ
 
 ## Do not
 - Overengineer (no Celery, no vector DB, no streaming in P0).
-- Invent facts about Lime Connect internals.
 - Skip tests for guardrails, tenancy or idempotency.
