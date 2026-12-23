@@ -1,13 +1,11 @@
 # support-agent-lab
 
-A learning project: a multi-tenant Django service with an AI customer-support agent for a made-up
+A multi-tenant Django service with an AI customer-support agent for a made-up
 German energy supplier. It has a hand-written agent loop, tool calling over a mock CRM, guardrails in
 code, a knowledge base on Postgres full-text search, and an eval system that compares prompt versions.
 
-> **Honest scope.** I built this to learn the domain of an AI-engineer role, not for a customer. All
-> data is synthetic, nothing here ran in production, and I have no production experience with customer
-> data. The code was written with Claude Code; I reviewed every change and can explain every module.
-> See [What is not here](#what-is-not-here).
+> **Scope.** A personal project. All data is synthetic and nothing here ran in production. The code was
+> written with Claude Code and reviewed by me. See [What is not here](#what-is-not-here).
 
 ## Architecture
 
@@ -327,25 +325,23 @@ curl -s localhost:8000/api/v1/conversations/1 -H "Authorization: Bearer $TOKEN"
 | `evals/` | Dataset v1, reports, the synthetic import demo |
 | `docs/DEMO.md` | The 3-minute demo script: what to show, type and say, plus fallbacks |
 | `docs/DECISIONS.md` | ADRs: one per design decision |
-| `docs/LEARNING.md` | Per issue (in Russian): what was built and why, interview questions, what production would change |
+| `docs/LEARNING.md` | Per issue (in Russian): what was built and why, self-check questions, what production would change |
 
 ## What is not here
 
 - **No real data and no production use.** Customers, invoices, the KB and all 30 eval cases are made up.
   The German texts were checked by a model, not by a native speaker. Nothing here ran for a real customer.
-- **No production experience with customer data on my side.** The PII scrubber shows how such a pipeline
-  would start; it has not seen a real export, and it misses addresses and unknown names.
+- **No real dialogues through the PII scrubber.** It shows how such a pipeline would start; it has not seen
+  a real export, and it misses addresses and unknown names.
 - **No proof that prompt v2 is better.** In the [real-model report](evals/reports/2026-12-23-claude-opus-5-5-cli-v1-vs-v2.md)
   both prompts pass 30 of 30 cases, so the dataset is too easy for this model to tell them apart. v1 stays active.
-- **Not a product and not a copy of anyone's.** It does not reproduce any company's internal design; it is
-  my own take on the problem.
+- **Not a product.** It is my own take on the problem.
 - **Synchronous and simple on purpose:** no streaming, no async views, no task queue, no vector database,
   no agent framework. Each is a deliberate cut, explained in `docs/DECISIONS.md` (ADR-005, ADR-009, ADR-016).
 - **Not production-hardened:** no deployment, no CI pipeline, no real channels (e-mail, WhatsApp, voice), no
   user accounts beyond the Django admin, no DSGVO review. Logs avoid personal data, but nobody has audited it.
 - **The judge is not calibrated** against human ratings.
-- **Written with Claude Code.** I set the scope (a PRD), reviewed each diff and its tests, and wrote
-  `docs/LEARNING.md` to be able to explain every part.
+- **Written with Claude Code.** I set the scope (a PRD) and reviewed each diff and its tests.
 
 ## Development
 
