@@ -36,8 +36,8 @@ from apps.crm_mock.models import Customer
 from apps.tenants.models import AgentConfig, Tenant
 
 AGENT_NAME = "support"
-# Longer than any run can take (provider timeout x retries, ADR-005), so only a dead request's
-# claim is ever taken over.
+# Longer than a run can take (RunLimits.max_seconds plus one last model call with retries; a test
+# pins this), so only a dead request's claim is ever taken over.
 CLAIM_STALE_AFTER = timedelta(minutes=5)
 Stop = AgentRun.StopReason
 
