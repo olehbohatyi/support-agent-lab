@@ -26,6 +26,7 @@ from django.utils import timezone
 
 from apps.agent.context import build_context
 from apps.agent.guardrails import HandoffMatch, match_handoff_rules, resolve_pending_action
+from apps.agent.language import Language, reply_language
 from apps.agent.llm.base import LLMMessage, Role
 from apps.agent.loop import AgentLoop
 from apps.agent.models import AgentRun
@@ -40,16 +41,25 @@ AGENT_NAME = "support"
 CLAIM_STALE_AFTER = timedelta(minutes=5)
 Stop = AgentRun.StopReason
 
-# Shown when the run ended without text from the model. The demo tenants are German utilities.
-FALLBACK_REPLIES: dict[str, str] = {
-    Stop.HANDOFF: "Ich leite Ihr Anliegen an eine Kollegin oder einen Kollegen weiter. Sie melden sich bald.",
-    Stop.AWAITING_CONFIRMATION: "Bitte bestätigen Sie die Änderung mit „Ja“.",
-    Stop.FINAL_ANSWER: "Wie kann ich Ihnen sonst helfen?",
+# Shown when the run ended without text from the model.
+FALLBACK_REPLIES: dict[Language, dict[str, str]] = {
+    "de": {
+        Stop.HANDOFF: "Ich leite Ihr Anliegen an eine Kollegin oder einen Kollegen weiter. "
+        "Sie melden sich bald.",
+        Stop.AWAITING_CONFIRMATION: "Bitte bestätigen Sie die Änderung mit „Ja“.",
+        Stop.FINAL_ANSWER: "Wie kann ich Ihnen sonst helfen?",
+    },
+    "en": {
+        Stop.HANDOFF: "I am passing your request on to a colleague. They will get back to you soon.",
+        Stop.AWAITING_CONFIRMATION: "Please confirm the change with “yes”.",
+        Stop.FINAL_ANSWER: "How else can I help you?",
+    },
 }
-NOT_FINISHED_REPLY = (
-    "Entschuldigung, das konnte ich gerade nicht abschließend klären. "
-    "Ich leite Ihr Anliegen an eine Kollegin oder einen Kollegen weiter."
-)
+NOT_FINISHED_REPLY: dict[Language, str] = {
+    "de": "Entschuldigung, das konnte ich gerade nicht abschließend klären. "
+    "Ich leite Ihr Anliegen an eine Kollegin oder einen Kollegen weiter.",
+    "en": "Sorry, I could not resolve this just now. I am passing your request on to a colleague.",
+}
 # The agent gave up: a person takes over instead of leaving the customer stuck.
 _HAND_OFF_ON = {Stop.MAX_STEPS: "agent_limit", Stop.BUDGET_EXCEEDED: "agent_limit", Stop.ERROR: "agent_error"}
 
@@ -134,31 +144,36 @@ def post_customer_message(
     if replay is not None:
         return replay
     try:
+        # The customer message is stored together with the reply below, not before the run: a run
+        # that dies leaves no half-answered message, and a retry does not store it twice.
+        history = build_history(tenant, conversation)
+        customer = conversation.customer
+        language = reply_language(
+            [*(m.content for m in history if m.role == Role.USER), text],
+            customer.language if customer else None,
+        )
         rule = match_handoff_rules(text, config)
         if rule is not None:
             # A person takes over without asking the model (PRD M6): cheap, predictable, testable.
             # No provider is built either, so a missing API key cannot turn this into an error.
             with transaction.atomic():
                 run = _rule_hand_off_run(tenant, conversation, config, rule, text, request_id=request_id)
-                reply = FALLBACK_REPLIES[Stop.HANDOFF]
+                reply = FALLBACK_REPLIES[language][Stop.HANDOFF]
                 _finish(tenant, conversation, run, text, reply)
             return ChatReply(conversation, run, reply, Stop.HANDOFF)
 
-        ctx = ToolContext(tenant=tenant, conversation=conversation, customer=conversation.customer)
+        ctx = ToolContext(tenant=tenant, conversation=conversation, customer=customer, language=language)
         loop = make_loop(config)
         notes = []
         # Only the customer's own message can confirm a pending change, never the model.
         outcome = resolve_pending_action(conversation, text, ctx, loop.registry, config)
         if outcome is not None:
             notes.append(outcome.note)
-        # The customer message is stored together with the reply below, not before the run: a run
-        # that dies leaves no half-answered message, and a retry does not store it twice.
-        history = build_history(tenant, conversation)
-        built = build_context(tenant, config, conversation.customer, history, text, notes=notes)
+        built = build_context(tenant, config, customer, history, text, notes=notes)
         context = built.summary() | ({"confirmation": outcome.note} if outcome else {})
         result = loop.run(ctx, built.messages, request_id=request_id, system=built.system, context=context)
         stop, run = result.stop_reason, result.run
-        reply = result.reply or FALLBACK_REPLIES.get(stop, NOT_FINISHED_REPLY)
+        reply = result.reply or FALLBACK_REPLIES[language].get(stop, NOT_FINISHED_REPLY[language])
         if stop == AgentRun.StopReason.AWAITING_CONFIRMATION:
             conversation.refresh_from_db(fields=["pending_action"])
             if conversation.pending_action:

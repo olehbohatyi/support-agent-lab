@@ -111,12 +111,11 @@ def request_confirmation(tool: Tool, args: ToolArgs, ctx: ToolContext) -> ToolRe
                 "Ask again after the customer has answered.",
             }
         )
-    language = ctx.customer.language if ctx.customer else "de"
     arguments = args.model_dump(mode="json")
     conversation.pending_action = {
         "tool": tool.name,
         "arguments": arguments,
-        "question": tool.confirmation_question(args, language),
+        "question": tool.confirmation_question(args, ctx.language),
         "requested_at": timezone.now().isoformat(),
     }
     conversation.status = Conversation.Status.AWAITING_CONFIRMATION
@@ -162,7 +161,6 @@ def _resolve(
     if tool not in config.enabled_tools:
         return ConfirmationOutcome(f"The change ({tool}) is no longer allowed and was not made.", False)
 
-    language = "en" if ctx.customer and ctx.customer.language == "en" else "de"
     call = ToolCall(id=f"confirmed-{conversation.pk}", name=tool, arguments=pending["arguments"])
     result = registry.execute(call, ctx, confirmed=True)
     if result.ok:
@@ -170,14 +168,14 @@ def _resolve(
             f"The customer confirmed and the change was made ({tool}). "
             "The customer has already been told it is saved; do not repeat that."
         )
-        return ConfirmationOutcome(note, True, result, CHANGE_SAVED[language])
+        return ConfirmationOutcome(note, True, result, CHANGE_SAVED[ctx.language])
     # The error text may echo argument values, so it goes in as a quoted JSON string.
     error = json.dumps((result.error or "")[:300], ensure_ascii=False).replace("<", "&lt;")
     note = (
         f"The customer confirmed, but the change failed ({tool}): {error}. "
         "The customer has already been told it was not saved; explain what they can do."
     )
-    return ConfirmationOutcome(note, False, result, CHANGE_FAILED[language])
+    return ConfirmationOutcome(note, False, result, CHANGE_FAILED[ctx.language])
 
 
 def _clear_pending(conversation: Conversation) -> None:
