@@ -18,6 +18,11 @@ from apps.knowledge.loader import FTS_CONFIG
 from apps.knowledge.models import KnowledgeDoc
 from apps.tenants.models import Tenant
 
+# How much an article in the customer's language is preferred. Enough to win a near tie between an
+# article and its translation, not enough to hide a clearly better match: customers mix languages
+# ("is my Abschlag due on the 1st?"), and the profile may name the other one.
+LANGUAGE_BOOST = 1.5
+
 
 class AnyWordQuery(SearchQuery):
     """``to_tsquery(cfg, replace(plainto_tsquery(cfg, q)::text, ' & ', ' | '))``: match any stem.
@@ -48,8 +53,8 @@ class KbHit:
 def search_kb(tenant: Tenant, query: str, *, k: int = 3, language: str | None = None) -> list[KbHit]:
     """Top-k articles of this tenant for the question, best first. Empty if nothing matches.
 
-    ``language`` (the customer's) is preferred: its articles come first, articles in other
-    languages only fill the remaining slots. Without it, all languages compete on rank.
+    Articles in ``language`` (the customer's) get their rank multiplied by LANGUAGE_BOOST for the
+    ordering. Without it, all languages compete on rank alone.
     """
     if not query.strip():
         return []
@@ -64,5 +69,9 @@ def search_kb(tenant: Tenant, query: str, *, k: int = 3, language: str | None = 
             .order_by("-rank", "id")[:k]
         )
         hits.extend(KbHit(d.pk, d.title, d.body, d.language, d.source_path, float(d.rank)) for d in rows)
-    hits.sort(key=lambda h: (h.language != language if language else False, -h.rank, h.doc_id))
+
+    def order(hit: KbHit) -> tuple[float, int]:
+        return -hit.rank * (LANGUAGE_BOOST if hit.language == language else 1), hit.doc_id
+
+    hits.sort(key=order)
     return hits[:k]
