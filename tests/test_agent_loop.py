@@ -21,8 +21,10 @@ from apps.agent.llm.base import (
 )
 from apps.agent.llm.errors import LLMPermanentError
 from apps.agent.llm.fake import FakeProvider, fake_refusal, fake_text, fake_tool_call
+from apps.agent.llm.retry import RetryPolicy
 from apps.agent.loop import AgentLoop, RunLimits
 from apps.agent.models import AgentRun, AgentStep, ToolInvocation
+from apps.agent.service import CLAIM_STALE_AFTER
 from apps.agent.tools.crm_tools import default_registry
 from apps.agent.tools.registry import Tool, ToolArgs, ToolContext
 from apps.agent.trace import RunTracer, reconstruct_messages
@@ -197,6 +199,69 @@ def test_writes_are_not_run_when_the_reply_went_over_budget(ctx: ToolContext) ->
     assert Contract.objects.get().billing_address == "Musterstraße 1, 12345 Musterstadt"
     assert not ToolInvocation.objects.exists()
     assert result.messages == [LLMMessage.user("Neue Adresse")]
+
+
+@dataclass
+class SlowProvider:
+    """Replays a script; every call moves the shared fake clock forward."""
+
+    inner: FakeProvider
+    seconds_per_call: float
+    now: float = 0.0
+    name: str = "fake"
+
+    def complete(
+        self, messages: list[LLMMessage], tools: list[ToolSpec], config: CompletionConfig
+    ) -> LLMResponse:
+        self.now += self.seconds_per_call
+        return self.inner.complete(messages, tools, config)
+
+    def clock(self) -> float:
+        return self.now
+
+
+def test_the_time_limit_stops_before_the_next_call(ctx: ToolContext) -> None:
+    provider = SlowProvider(FakeProvider.scripted([fake_tool_call(*LIST_CONTRACTS)] * 9), seconds_per_call=50)
+    result = _loop(provider, limits=RunLimits(max_seconds=100), clock=provider.clock).run(
+        ctx, [LLMMessage.user("Hallo")]
+    )
+
+    assert result.stop_reason == Stop.BUDGET_EXCEEDED
+    assert result.run.error == "time limit of 100 s reached"
+    assert len(provider.inner.calls) == 2  # 100 s used = nothing left, the third call is never made
+    assert reconstruct_messages(result.run) == result.messages
+
+
+def test_writes_are_not_run_when_the_reply_came_too_late(ctx: ToolContext) -> None:
+    script = FakeProvider.scripted([fake_tool_call("change_billing_address", ADDRESS)])
+    provider = SlowProvider(script, seconds_per_call=101)
+    result = _loop(provider, limits=RunLimits(max_seconds=100), clock=provider.clock).run(
+        ctx, [LLMMessage.user("Neue Adresse")]
+    )
+
+    assert result.stop_reason == Stop.BUDGET_EXCEEDED
+    ctx.conversation.refresh_from_db()
+    assert ctx.conversation.pending_action is None
+    assert result.messages == [LLMMessage.user("Neue Adresse")]
+
+
+def test_a_late_final_answer_is_still_returned(ctx: ToolContext) -> None:
+    provider = SlowProvider(FakeProvider.scripted([fake_text("Antwort")]), seconds_per_call=101)
+    result = _loop(provider, limits=RunLimits(max_seconds=100), clock=provider.clock).run(
+        ctx, [LLMMessage.user("Hallo")]
+    )
+
+    assert result.stop_reason == Stop.FINAL_ANSWER
+    assert result.reply == "Antwort"
+    assert result.run.error == ""
+
+
+def test_a_run_ends_before_its_claim_goes_stale() -> None:
+    """Otherwise a second message could start while the first run is still working."""
+    longest_run_s = RunLimits().max_seconds + RetryPolicy().total_budget_s  # the last call may overshoot
+    assert longest_run_s + 30 < CLAIM_STALE_AFTER.total_seconds()  # 30 s for tools and the database
+    # An attempt starts only if its timeout fits into the retry budget, so the first one must fit too.
+    assert CompletionConfig(model="m").timeout_s <= RetryPolicy().total_budget_s
 
 
 def test_a_final_answer_over_budget_is_still_returned(ctx: ToolContext) -> None:

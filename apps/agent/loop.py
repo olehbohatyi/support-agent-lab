@@ -6,12 +6,12 @@ One ``AgentLoop.run`` handles one customer message. It always ends with exactly 
 - handoff                the handoff tool ran, or the model refused (a person takes over);
 - awaiting_confirmation  a write tool is waiting for the customer's "yes" (the gate is B-08);
 - max_steps              the model asked for tools ``max_steps`` times in a row;
-- budget_exceeded        the run spent its token budget;
+- budget_exceeded        the run spent its token budget or its time (``run.error`` says so for time);
 - error                  the provider failed after retries, cut its output off, or the loop hit a bug.
 
 Limits are checked before every model call, so a model that keeps calling tools cannot run
-forever or spend without bound. The token budget can be overshot by at most one call: the
-cost of a call is only known after it returns.
+forever or spend without bound. The token budget and the time limit can be overshot by at most
+one call: what a call costs is only known after it returns.
 
 The runtime knows nothing about HTTP: the API layer (B-06) calls ``run`` and stores the reply.
 """
@@ -58,6 +58,9 @@ MAX_FAILED_TOOL_STREAK = 2
 class RunLimits:
     max_steps: int = 8  # model calls per run
     token_budget: int = 20_000  # input + output + cache tokens per run
+    # Wall clock. Plus one last call with its retries (RetryPolicy.total_budget_s) this must stay
+    # below service.CLAIM_STALE_AFTER, or a second message could start next to a live run.
+    max_seconds: float = 150.0
 
 
 @dataclass
@@ -75,6 +78,7 @@ class _RunState:
     tracer: RunTracer
     messages: list[LLMMessage]
     config: CompletionConfig
+    started: float  # on the loop's clock
     usage: Usage = field(default_factory=Usage)
     llm_calls: int = 0
     # Failed tool results in a row; two mean the agent is stuck (hand-off rule, PRD M6).
@@ -175,8 +179,8 @@ class AgentLoop:
             system_prompt=config.system,
             context=context or {},
         )
-        state = _RunState(tracer=RunTracer(run), messages=list(history), config=config)
         started = self._clock()
+        state = _RunState(tracer=RunTracer(run), messages=list(history), config=config, started=started)
         try:
             outcome = self._loop(ctx, state)
         except Exception as error:
@@ -203,6 +207,8 @@ class AgentLoop:
                 return _Outcome(Stop.MAX_STEPS)
             if state.usage.total_tokens >= self.limits.token_budget:
                 return _Outcome(Stop.BUDGET_EXCEEDED)
+            if self._out_of_time(state):
+                return self._time_limit()
 
             started = self._clock()
             try:
@@ -218,17 +224,20 @@ class AgentLoop:
             state.add(response)
 
             over_budget = state.usage.total_tokens > self.limits.token_budget
+            out_of_time = self._out_of_time(state)
             wants_tools = response.stop_reason is StopReason.TOOL_USE and bool(response.tool_calls)
             # Keep the reply in the history only if the history stays valid: a final answer, or
             # tool calls we are about to answer with results.
-            keep = response.stop_reason is StopReason.END_TURN or (wants_tools and not over_budget)
+            keep = response.stop_reason is StopReason.END_TURN or (
+                wants_tools and not over_budget and not out_of_time
+            )
             message = response.as_message()
             state.tracer.llm_call(response, message, latency_ms=latency_ms, appended=keep)
             if keep:
                 state.messages.append(message)
 
             if response.stop_reason is StopReason.END_TURN:
-                # Already paid for: return the answer even if this call went over the budget.
+                # Already paid for: return the answer even if this call went over a limit.
                 return _Outcome(Stop.FINAL_ANSWER, reply=response.text)
             if response.stop_reason is StopReason.REFUSAL:
                 self._hand_off_after_refusal(ctx, response)
@@ -239,6 +248,8 @@ class AgentLoop:
             if over_budget:
                 # Don't run tools (writes!) whose results the model would never see.
                 return _Outcome(Stop.BUDGET_EXCEEDED)
+            if out_of_time:
+                return self._time_limit()
 
             for call in response.tool_calls:
                 self._run_tool(call, ctx, state)
@@ -254,6 +265,12 @@ class AgentLoop:
                 return _Outcome(Stop.HANDOFF, reply=response.text)
             if ctx.conversation.status == Conversation.Status.AWAITING_CONFIRMATION:
                 return _Outcome(Stop.AWAITING_CONFIRMATION, reply=response.text)
+
+    def _out_of_time(self, state: _RunState) -> bool:
+        return self._clock() - state.started >= self.limits.max_seconds
+
+    def _time_limit(self) -> _Outcome:
+        return _Outcome(Stop.BUDGET_EXCEEDED, error=f"time limit of {self.limits.max_seconds:g} s reached")
 
     def _run_tool(self, call: ToolCall, ctx: ToolContext, state: _RunState) -> None:
         state.tracer.tool_call(call.id, call.name, call.arguments)
