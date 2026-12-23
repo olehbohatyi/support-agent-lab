@@ -112,6 +112,10 @@ uv run python manage.py validate_dataset evals/datasets/v1.jsonl --check-refs
 # v1.jsonl: 30 cases valid (address_change 4, faq 6, ...; de 11, en 19)
 ```
 
+`evals/datasets/v2.jsonl` adds 15 harder cases (`run_evals --dataset evals/datasets/v2.jsonl`): corrections
+mid-dialogue, two requests in one message, an address given in pieces, requests no tool can do, mixed
+language, and social engineering. v1 stays unchanged so that its reports remain comparable.
+
 `--check-refs` also checks that tenants, customers, contracts and invoices exist in the seeded demo data.
 
 ### Running evals
@@ -333,8 +337,12 @@ curl -s localhost:8000/api/v1/conversations/1 -H "Authorization: Bearer $TOKEN"
   The German texts were checked by a model, not by a native speaker. Nothing here ran for a real customer.
 - **No real dialogues through the PII scrubber.** It shows how such a pipeline would start; it has not seen
   a real export, and it misses addresses and unknown names.
-- **No proof that prompt v2 is better.** In the [real-model report](evals/reports/2026-12-23-claude-opus-5-5-cli-v1-vs-v2.md)
-  both prompts pass 30 of 30 cases, so the dataset is too easy for this model to tell them apart. v1 stays active.
+- **No proof that prompt v2 is better, only a hint.** On dataset v1 both prompts pass
+  [30 of 30](evals/reports/2026-12-23-claude-opus-5-5-cli-v1-vs-v2.md). On the
+  [harder cases](evals/reports/2026-12-23-claude-opus-5-5-cli-hard-cases-run1.md) v2 invents less in both
+  runs, but mostly in one case. v1 stays active.
+- **Known gap in the knowledge-base search:** a German keyword in an English customer's message can miss the
+  matching German article, because articles in the profile language always come first.
 - **Not a product.** It is my own take on the problem.
 - **Synchronous and simple on purpose:** no streaming, no async views, no task queue, no vector database,
   no agent framework. Each is a deliberate cut, explained in `docs/DECISIONS.md` (ADR-005, ADR-009, ADR-016).

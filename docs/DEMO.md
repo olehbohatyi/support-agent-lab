@@ -170,8 +170,9 @@ Show the commands from "Before the demo" and open the report in `evals/reports/`
 
 Why: 30 synthetic cases, checked by code (tools called or not, hand-off, unsafe writes) plus an
 LLM judge for tone and correctness. I expected v2 to win. It didn't: both pass 30 of 30, and v2 costs
-about 14% more, so v1 stays active. My dataset is too easy for this model, and harder cases are the
-next step. The judge still earned its place: it found that fixed texts came in German when the
+about 14% more, so v1 stays active. That dataset is too easy for this model,
+so I added 15 harder cases. There v2 invents less in both runs, but mostly in one case, which is a hint and
+not proof. The judge still earned its place: it found that fixed texts came in German when the
 customer wrote in English, which is fixed now (ADR-018).
 
 ## If something goes wrong
