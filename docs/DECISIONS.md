@@ -2,7 +2,7 @@
 
 Short ADRs: context, decision, alternatives, consequences.
 
-The three most asked about: why no agent framework (ADR-005, ADR-016), why Postgres FTS and no vector
+Good starting points: why no agent framework (ADR-005, ADR-016), why Postgres FTS and no vector
 DB (ADR-002, ADR-009), why synchronous views (ADR-016).
 
 - [ADR-001: Latest stable toolchain (B-01)](#adr-001-latest-stable-toolchain-b-01)
@@ -22,10 +22,11 @@ DB (ADR-002, ADR-009), why synchronous views (ADR-016).
 - [ADR-015: A rule-based PII scrubber for importing dialogues into evals (B-13)](#adr-015-a-rule-based-pii-scrubber-for-importing-dialogues-into-evals-b-13)
 - [ADR-016: Synchronous views and a hand-written loop, no agent framework (B-14)](#adr-016-synchronous-views-and-a-hand-written-loop-no-agent-framework-b-14)
 - [ADR-017: The local Claude CLI as a development provider (B-16)](#adr-017-the-local-claude-cli-as-a-development-provider-b-16)
+- [ADR-018: Fixed replies follow the language the customer writes in (B-19)](#adr-018-fixed-replies-follow-the-language-the-customer-writes-in-b-19)
 
 ## ADR-001: Latest stable toolchain (B-01)
 
-**Context.** The PRD assumed Python 3.12. The goal is to show a current stack, and the project has no legacy constraints.
+**Context.** The PRD assumed Python 3.12. The goal is a current stack, and the project has no legacy constraints.
 
 **Decision.** Python 3.14, Django 6.1, DRF 3.18, PostgreSQL 19, managed with uv. The minimum versions in `pyproject.toml` are the latest at bootstrap, and `uv.lock` pins the exact resolved set.
 
@@ -388,3 +389,17 @@ Anthropic specifics (per the current Claude API guidance):
 - Not the same system as the API: tool calls go through a prompt and a schema, the CLI adds its own overhead, and thinking blocks are not replayed. Compare eval runs only within one provider.
 - Slower than an API call, because every call starts a process.
 - `cost_usd` is an estimate at API list prices, not what the login is charged.
+
+## ADR-018: Fixed replies follow the language the customer writes in (B-19)
+
+**Context.** The service writes some texts itself: the confirmation question, "your change is saved", the hand-off message. They used the language from the customer's profile or were German only, so a customer writing in English got German. The LLM judge found it in the first real-model report.
+
+**Decision.** `apps/agent/language.py` counts common German and English words. A clear newest message decides alone. Otherwise all customer messages of the conversation count together, so "yes" or a bare address does not switch the language. Without any signal, the profile decides. The result is `ToolContext.language`.
+
+**Alternatives.**
+- Ask the model: the hand-off rule and the error reply must work without a model call.
+- A detection library: chat messages are often too short for statistical detectors, and there are only two languages.
+
+**Consequences.**
+- A third language needs its own word list and texts; until then such a customer gets the profile's language.
+- The knowledge-base search still prefers articles in the profile language.
