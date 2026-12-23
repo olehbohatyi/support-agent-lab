@@ -5,8 +5,7 @@ from django.core.management.base import BaseCommand, CommandError, CommandParser
 from apps.agent.llm.base import CompletionConfig, LLMMessage
 from apps.agent.llm.errors import LLMError
 from apps.agent.llm.pricing import estimate_cost_usd
-from apps.agent.llm.registry import DEFAULT_MODELS
-from apps.agent.llm.retry import RetryingProvider
+from apps.agent.llm.registry import DEFAULT_MODELS, provider_by_name
 from apps.tenants.models import AgentConfig
 
 SYSTEM = (
@@ -28,15 +27,7 @@ class Command(BaseCommand):
 
     def handle(self, *args: object, **options: str) -> None:
         provider_name = options["provider"]
-        if provider_name == AgentConfig.Provider.ANTHROPIC:
-            from apps.agent.llm.anthropic import AnthropicProvider
-
-            provider = RetryingProvider(AnthropicProvider.from_settings())
-        else:
-            from apps.agent.llm.fake import FakeProvider
-
-            provider = RetryingProvider(FakeProvider())
-
+        provider = provider_by_name(provider_name)
         config = CompletionConfig(
             model=options["model"] or DEFAULT_MODELS[provider_name], system=SYSTEM, max_tokens=1024
         )

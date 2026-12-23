@@ -10,6 +10,7 @@ from apps.tenants.models import AgentConfig
 DEFAULT_MODELS: dict[str, str] = {
     AgentConfig.Provider.FAKE: "fake-model",
     AgentConfig.Provider.ANTHROPIC: "claude-opus-5-5",
+    AgentConfig.Provider.CLAUDE_CLI: "claude-opus-5-5",
 }
 
 
@@ -31,6 +32,10 @@ def provider_by_name(name: str, *, retry_policy: RetryPolicy | None = None) -> L
             from apps.agent.llm.anthropic import AnthropicProvider
 
             inner = AnthropicProvider.from_settings()
+        case AgentConfig.Provider.CLAUDE_CLI:
+            from apps.agent.llm.claude_cli import ClaudeCliProvider
+
+            inner = ClaudeCliProvider.from_settings()
         case other:
             raise UnknownProviderError(f"unknown LLM provider {other!r}")
     return RetryingProvider(inner, policy=retry_policy or RetryPolicy())
