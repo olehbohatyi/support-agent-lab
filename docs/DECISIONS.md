@@ -328,6 +328,7 @@ Anthropic specifics (per the current Claude API guidance):
 
 **Consequences.**
 - The real v1 vs v2 report is run by hand and saved under `evals/reports/` with date and model. The first one (2026-12-23, Claude Opus 5.5 through the CLI) shows no measurable difference: 30 of 30 for both, v2 about 14% more expensive. v1 stays active.
+- Dataset v2 (B-20) adds 15 harder cases in a separate file, so v1 reports stay comparable. Expectations follow the knowledge base and the tools, not the wording of a prompt, and were committed before the runs. Each prompt runs twice: only a difference that shows up in both runs counts as a hint.
 - On the FakeProvider both prompts give identical results; the end-to-end test proves the pipeline only.
 - One run per prompt: a single flipped case may be model noise. The report lists cases so they can be re-run.
 
