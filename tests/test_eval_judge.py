@@ -283,15 +283,21 @@ def test_the_judge_sees_the_tool_results_and_kb_articles_of_the_case(
 
 
 @pytest.mark.parametrize(
-    ("answer", "made"),
-    [("Ja bitte", True), ("Nein", False)],
+    ("answer", "contract", "outcome"),
+    [
+        ("Ja bitte", "SM-V-5001", "the change was made (change_billing_address)"),
+        ("Nein", "SM-V-5001", "it was cancelled"),
+        # Another customer's contract: the tool rejects it when the confirmed change runs.
+        ("Ja bitte", "SM-V-5002", "the change failed (change_billing_address)"),
+    ],
 )
 def test_the_judge_sees_what_the_customer_confirmed(
-    db: None, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, answer: str, made: bool
+    db: None, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, answer: str, contract: str, outcome: str
 ) -> None:
     """A confirmed write runs outside the loop and leaves no tool_result, so without the system
-    facts the judge scores "your change is saved" as invented."""
-    address = {"contract_number": "SM-V-5001", "street": "Lindenweg 3", "postal_code": "12345"}
+    facts the judge scores "your change is saved" as invented. The outcome texts are the notes
+    written by apps.agent.guardrails._resolve."""
+    address = {"contract_number": contract, "street": "Lindenweg 3", "postal_code": "12345"}
     agent = FakeProvider.scripted(
         [
             fake_tool_call("change_billing_address", address | {"city": "Musterstadt"}),
@@ -311,8 +317,8 @@ def test_the_judge_sees_what_the_customer_confirmed(
 
     text = judge_provider.calls[0].messages[0].content
     facts = text.split("<system_facts>")[1].split("</system_facts>")[0]
-    assert ("the change was made (change_billing_address)" in facts) is made
-    assert ("it was cancelled" in facts) is not made
+    assert outcome in facts
+    assert ("the change was made" in facts) is ("was made" in outcome)
     assert "customer number SM-1001, preferred language de" in facts
     created = run.results.get().conversation.created_at
     assert timezone.localdate(created).isoformat() in facts
