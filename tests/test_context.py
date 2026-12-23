@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
+
 import pytest
+from django.utils import timezone
 
 from apps.agent.context import ContextLimits, build_context, estimate_tokens, history_window
 from apps.agent.llm.base import LLMMessage, Role
@@ -52,6 +55,14 @@ def test_the_system_prompt_has_prompt_customer_and_articles(demo: tuple[Tenant, 
     assert '<kb_article title="Abschlag ändern"' in built.system
     assert built.messages == [LLMMessage.user("Kann ich meinen Abschlag senken?")]
     assert built.summary()["kb_docs"][0]["source_path"] == "abschlag.de.md"
+
+
+def test_the_prompt_has_the_local_date(demo: tuple[Tenant, Tenant], monkeypatch: pytest.MonkeyPatch) -> None:
+    alpha, _ = demo
+    # 23:30 UTC on Friday is already Saturday in Europe/Berlin.
+    monkeypatch.setattr(timezone, "now", lambda: datetime(2026, 1, 2, 23, 30, tzinfo=UTC))
+    system = build_context(alpha, _config(alpha), _customer(alpha), [], "Hallo").system
+    assert "Today is Saturday, 2026-01-03." in system
 
 
 def test_the_prompt_holds_only_the_needed_customer_data(demo: tuple[Tenant, Tenant]) -> None:

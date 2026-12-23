@@ -1,7 +1,7 @@
 """Context Builder (PRD M5): what the model sees for one customer message.
 
-System prompt = the tenant's agent prompt + the tenant's rules + the bound customer (number and
-language only) + the top-k knowledge-base articles for the question.
+System prompt = the tenant's agent prompt + the tenant's rules + today's date + the bound customer
+(number and language only) + the top-k knowledge-base articles for the question.
 Messages = the newest part of the dialogue that fits a token estimate, always ending with the
 new customer message. The window bounds the history only; the system prompt adds at most
 KB_TOP_K x MAX_KB_ARTICLE_CHARS characters of articles plus the agent prompt and rules.
@@ -18,6 +18,8 @@ import json
 import re
 from dataclasses import dataclass, field
 from typing import Any
+
+from django.utils import timezone
 
 from apps.agent.llm.base import LLMMessage, Role
 from apps.crm_mock.models import Customer
@@ -144,6 +146,8 @@ def _system_prompt(
     if config.handoff_rules:
         rules = json.dumps(config.handoff_rules, ensure_ascii=False, indent=2, sort_keys=True)
         parts.append(f"Rules of this provider for handing a conversation to a person:\n{rules}")
+    # The model has no clock: "today" and "last Friday" in a meter reading need a date to count from.
+    parts.append(f"Today is {timezone.localdate():%A, %Y-%m-%d}.")
     if customer is not None:
         parts.append(
             "The customer is identified by the channel: "
