@@ -217,7 +217,8 @@ class ToolRegistry:
         with transaction.atomic():
             # Serialize writes within a conversation: a concurrent identical call waits here
             # and then sees the first call's record, instead of writing twice.
-            Conversation.objects.select_for_update().filter(pk=ctx.conversation.pk).exists()
+            conversations = Conversation.objects.for_tenant(ctx.tenant)
+            conversations.select_for_update().filter(pk=ctx.conversation.pk).exists()
             latest = (
                 ToolInvocation.objects.for_tenant(ctx.tenant)
                 .filter(conversation=ctx.conversation, tool_name=tool.name)

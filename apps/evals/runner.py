@@ -196,7 +196,7 @@ def _run_case(run: EvalRun, case: EvalCase, config: AgentConfig, judge_setup: _J
     try:
         for index, text in enumerate(case.conversation):
             conversation.refresh_from_db(fields=["status", "pending_action"])
-            if conversation.status in {Conversation.Status.HANDED_OFF, Conversation.Status.CLOSED}:
+            if conversation.handed_off:
                 break  # a person took over: the remaining customer messages are not for the agent
             # Decided from the state *before* the turn, not from what the gate did in it: the
             # eval checks the gate instead of trusting it. A "yes" with nothing pending allows

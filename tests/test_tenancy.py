@@ -1,5 +1,6 @@
 """Tenant isolation (B-02 acceptance): tenant B never sees tenant A's data."""
 
+import re
 from collections.abc import Callable
 from contextlib import AbstractContextManager as ContextManager
 from dataclasses import dataclass
@@ -7,6 +8,7 @@ from datetime import date
 
 import pytest
 from django.apps import apps
+from django.conf import settings
 from django.db import IntegrityError, transaction
 from django.utils import timezone
 
@@ -133,6 +135,21 @@ def test_every_tenant_scoped_model_exposes_for_tenant() -> None:
     }
     for model in scoped:
         assert hasattr(model.objects, "for_tenant"), model.__name__
+
+
+def test_no_code_queries_a_tenant_model_without_for_tenant() -> None:
+    """Catches the direct form, ``Conversation.objects.filter(...)``. Creating rows is fine: the
+    tenant is a required column there."""
+    scoped = {m.__name__ for m in apps.get_models() if issubclass(m, TenantScopedModel)}
+    query = re.compile(r"\b([A-Z]\w+)\s*\.objects\s*\.(\w+)")
+    unscoped = [
+        f"{path.name}: {model}.objects.{method}"
+        for path in (settings.BASE_DIR / "apps").rglob("*.py")
+        if "migrations" not in path.parts
+        for model, method in query.findall(path.read_text())
+        if model in scoped and method not in {"for_tenant", "create", "update_or_create"}
+    ]
+    assert unscoped == []
 
 
 @pytest.mark.django_db
