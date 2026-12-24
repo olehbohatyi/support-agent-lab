@@ -78,6 +78,7 @@ def test_a_run_is_stored_with_its_versions_and_traces(db: None) -> None:
     run = run_evals(RunOptions(dataset=V1, prompt_version="v1", case_ids=frozenset({"handoff-01"})))
 
     assert (run.prompt_version, run.provider, run.status) == ("v1", "fake", EvalRun.Status.COMPLETED)
+    assert run.model == "fake-model"  # the default is written out: it can change later
     assert len(run.dataset_sha256) == 64
     assert run.finished_at is not None
     result = run.results.get()

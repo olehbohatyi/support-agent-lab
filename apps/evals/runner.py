@@ -142,6 +142,8 @@ def _config(slug: str, options: RunOptions) -> AgentConfig:
         config.model = options.model or ""
     elif options.model:
         config.model = options.model
+    # Name the model on the run: the default changes over time, and a report must say what it measured.
+    config.model = config.model or DEFAULT_MODELS[config.provider]
     return config
 
 
