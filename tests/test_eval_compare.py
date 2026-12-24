@@ -94,6 +94,17 @@ def test_the_report_shows_metrics_and_every_changed_case(seeded: None) -> None:
     assert "## Stability" not in report  # one attempt per case says nothing about it
 
 
+@pytest.mark.parametrize(
+    ("cost", "change"),
+    [("0.010290", "+0.00029 (worse)"), ("0.009600", "-0.0004 (better)"), ("0.010000", "same")],
+)
+def test_a_small_cost_difference_is_not_rounded_to_zero(seeded: None, cost: str, change: str) -> None:
+    a = _run("v1", {"faq-01": {}})
+    b = _run("v2", {"faq-01": {}}, metrics={"avg_cost_usd": cost})
+
+    assert f"| Avg cost per case (USD) | 0.010000 | {cost} | {change} |" in compare_runs(a, b)
+
+
 def test_regressions_come_before_improvements(seeded: None) -> None:
     a = _run("v1", {"faq-01": {"passed": True}, "faq-02": _failing("handoff", "x")})
     b = _run("v2", {"faq-01": _failing("handoff", "x"), "faq-02": {"passed": True}})

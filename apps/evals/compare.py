@@ -250,6 +250,8 @@ def _fmt(value: Any) -> str:
     if value is None:
         return "-"
     if isinstance(value, float):
+        if 0 < abs(value) < 0.01:  # three decimals would hide small costs
+            return f"{value:.6f}".rstrip("0").rstrip(".")
         return f"{value:.3f}".rstrip("0").rstrip(".") if value % 1 else str(int(value))
     return str(value)
 
@@ -260,7 +262,7 @@ def _change(a: Any, b: Any, higher_is_better: bool) -> str:
         diff = float(b) - float(a)
     except TypeError, ValueError:
         return "-"
-    if abs(diff) < 1e-9:
+    if round(abs(diff), 6) == 0:
         return "same"
     better = (diff > 0) == higher_is_better
     sign = "+" if diff > 0 else "-"
