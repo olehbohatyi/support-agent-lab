@@ -324,7 +324,7 @@ curl -s localhost:8000/api/v1/conversations/1 -H "Authorization: Bearer $TOKEN"
 | 400 | invalid body, or `customer_number` not found for this tenant |
 | 401 | no token, malformed header, or unknown token |
 | 404 | the conversation does not exist **or belongs to another tenant** |
-| 409 | `conversation_not_open` (handed off or closed), `conversation_busy` (another message is running), `request_in_progress` (same `X-Request-ID` still running), `request_id_reused` (same id, different message) |
+| 409 | `conversation_not_open` (handed off), `conversation_busy` (another message is running), `request_in_progress` (same `X-Request-ID` still running), `request_id_reused` (same id, different message) |
 | 429 | the tenant's message rate limit is reached |
 | 503 | the tenant has no active agent configuration |
 

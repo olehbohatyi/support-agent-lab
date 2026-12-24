@@ -2,7 +2,7 @@
 
 One customer message = one agent run:
 1. under a lock on the conversation: replay a finished request with the same client id, refuse
-   if the conversation is with a human, closed or busy with another message, else claim it;
+   if the conversation is with a human or busy with another message, else claim it;
 2. build the history from stored messages plus the new one and run the loop;
 3. pick the reply (the model's answer, or a fixed fallback when the run stopped without one);
 4. in one transaction: hand off when the agent could not finish (max_steps, budget_exceeded,
@@ -191,7 +191,7 @@ def post_customer_message(
                 _hand_off(conversation, reason=_HAND_OFF_ON[stop], stop=stop)
             _finish(tenant, conversation, run, text, reply)
     finally:
-        _release(conversation, request_id)
+        _release(tenant, conversation, request_id)
     return ChatReply(conversation, run, reply, stop)
 
 
@@ -227,7 +227,7 @@ def _claim(
                     raise RequestIdReusedError("This X-Request-ID was already used for another message.")
                 return ChatReply(locked, previous, previous.reply, previous.stop_reason, replayed=True)
 
-        if locked.status in {Conversation.Status.HANDED_OFF, Conversation.Status.CLOSED}:
+        if locked.handed_off:
             raise ConversationNotOpenError(f"The conversation is {locked.status}.")
         now = timezone.now()
         if locked.active_request_id and locked.active_since and now - locked.active_since < CLAIM_STALE_AFTER:
@@ -248,9 +248,9 @@ def _claim(
     return None
 
 
-def _release(conversation: Conversation, request_id: str) -> None:
+def _release(tenant: Tenant, conversation: Conversation, request_id: str) -> None:
     # A queryset update: it must not overwrite the status that tools or the hand-off just saved.
-    Conversation.objects.filter(pk=conversation.pk, active_request_id=request_id).update(
+    Conversation.objects.for_tenant(tenant).filter(pk=conversation.pk, active_request_id=request_id).update(
         active_request_id="", active_since=None
     )
 

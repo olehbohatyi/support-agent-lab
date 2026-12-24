@@ -10,7 +10,6 @@ class Conversation(TenantScopedModel):
         # A write tool is waiting for the customer's explicit "yes" (confirm gate, B-08).
         AWAITING_CONFIRMATION = "awaiting_confirmation", "Awaiting confirmation"
         HANDED_OFF = "handed_off", "Handed off to a human"
-        CLOSED = "closed", "Closed"
 
     customer = models.ForeignKey(
         Customer, on_delete=models.SET_NULL, null=True, blank=True, related_name="conversations"
