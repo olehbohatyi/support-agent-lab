@@ -59,7 +59,14 @@ class BuiltContext:
         """Stored on the run: which articles were shown and how much history was cut."""
         return {
             "kb_docs": [
-                {"id": h.doc_id, "source_path": h.source_path, "rank": round(h.rank, 4)} for h in self.kb_hits
+                # The title is copied: the article may be edited or deleted after the run.
+                {
+                    "id": h.doc_id,
+                    "title": h.title,
+                    "source_path": h.source_path,
+                    "rank": round(h.rank, 4),
+                }
+                for h in self.kb_hits
             ],
             "dropped_messages": self.dropped_messages,
             "estimated_tokens": self.estimated_tokens,
