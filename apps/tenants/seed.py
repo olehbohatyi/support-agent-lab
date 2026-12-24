@@ -29,15 +29,14 @@ DEFAULT_TOOLS = [
     "handoff_to_human",
 ]
 
-# Prompt v1 is deliberately naive; v2 (B-12) adds explicit rules, and evals compare them.
+# Prompt v1 is deliberately naive: the baseline that evals compare other versions with.
 PROMPT_V1 = (
     "You are the customer support assistant of {tenant}. "
     "Answer the customer's questions about their contract, meter readings and invoices. "
     "Reply in the customer's language."
 )
 
-# Prompt v2: explicit rules, tool-call examples and hand-off criteria. Seeded inactive: the live
-# agent keeps v1 until an eval comparison (compare_evals) shows v2 is better and safe.
+# Prompt v2: explicit rules, tool-call examples and hand-off criteria. The active one (ADR-021).
 # The code-level safety rules (apps.agent.context.SAFETY_RULES) are appended to both versions.
 PROMPT_V2 = """\
 You are the customer support assistant of {tenant}, an energy supplier. You help the customer
@@ -70,6 +69,10 @@ When to hand off (call handoff_to_human with a short reason):
 - a tool fails twice for the same request.
 After handing off, tell the customer a colleague will take over; don't continue the case yourself.\
 """
+
+
+PROMPTS = {"v1": PROMPT_V1, "v2": PROMPT_V2}
+ACTIVE_PROMPT = "v2"
 
 
 @dataclass(frozen=True)
@@ -196,7 +199,8 @@ def seed_tenant(demo_slug: str, *, copy_slug: str = "", copy_name: str = "") -> 
     tenant, _ = Tenant.objects.update_or_create(
         slug=copy_slug or demo_slug, defaults={"name": copy_name or name}
     )
-    for version, prompt, active in (("v1", PROMPT_V1, True), ("v2", PROMPT_V2, False)):
+    has_active = AgentConfig.objects.for_tenant(tenant).filter(name="support", is_active=True).exists()
+    for version, prompt in PROMPTS.items():
         AgentConfig.objects.update_or_create(
             tenant=tenant,
             name="support",
@@ -206,13 +210,12 @@ def seed_tenant(demo_slug: str, *, copy_slug: str = "", copy_name: str = "") -> 
                 "enabled_tools": DEFAULT_TOOLS,
             },
             # provider and is_active only on create: a re-seed must not undo what was switched
-            # in the admin, and setting v1 active while v2 is active would break
-            # uniq_agentconfig_active.
+            # in the admin, and a second active config would break uniq_agentconfig_active.
             create_defaults={
                 "system_prompt": prompt.format(tenant=name),
                 "provider": AgentConfig.Provider.FAKE,
                 "enabled_tools": DEFAULT_TOOLS,
-                "is_active": active,
+                "is_active": version == ACTIVE_PROMPT and not has_active,
             },
         )
     seed_crm(tenant, demo_slug)

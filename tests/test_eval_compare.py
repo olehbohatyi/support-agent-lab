@@ -241,11 +241,11 @@ def test_the_command_writes_the_report_to_a_file(seeded: None, tmp_path: Path) -
         call_command("compare_evals", str(a.pk), "999", stdout=StringIO())
 
 
-def test_prompt_v2_is_seeded_next_to_v1_and_stays_inactive(seeded: None) -> None:
+def test_both_prompts_are_seeded_and_v2_is_active(seeded: None) -> None:
     for tenant in Tenant.objects.all():
         configs = {c.prompt_version: c for c in AgentConfig.objects.for_tenant(tenant).filter(name="support")}
         assert set(configs) == {"v1", "v2"}
-        assert configs["v1"].is_active and not configs["v2"].is_active  # the live agent keeps v1
+        assert configs["v2"].is_active and not configs["v1"].is_active
         assert "handoff_to_human" in configs["v2"].system_prompt
         assert len(configs["v2"].system_prompt) > 3 * len(configs["v1"].system_prompt)
 
@@ -264,12 +264,24 @@ def test_v1_and_v2_runs_compare_end_to_end_on_the_fake_provider(db: None) -> Non
 def test_reseeding_keeps_a_version_switched_in_the_admin(seeded: None) -> None:
     tenant = Tenant.objects.get(slug="stadtwerke-musterstadt")
     configs = AgentConfig.objects.for_tenant(tenant).filter(name="support")
-    configs.filter(prompt_version="v1").update(is_active=False)
-    configs.filter(prompt_version="v2").update(is_active=True)
+    configs.filter(prompt_version="v2").update(is_active=False)
+    configs.filter(prompt_version="v1").update(is_active=True)
 
-    seed_demo()  # must neither raise IntegrityError nor switch the tenant back to v1
+    seed_demo()  # must neither raise IntegrityError nor switch the tenant back to v2
 
-    assert list(configs.filter(is_active=True).values_list("prompt_version", flat=True)) == ["v2"]
+    assert list(configs.filter(is_active=True).values_list("prompt_version", flat=True)) == ["v1"]
+
+
+def test_seeding_a_new_version_next_to_an_active_one_does_not_switch_it(seeded: None) -> None:
+    tenant = Tenant.objects.get(slug="stadtwerke-musterstadt")
+    configs = AgentConfig.objects.for_tenant(tenant).filter(name="support")
+    configs.filter(prompt_version="v2").delete()
+    configs.filter(prompt_version="v1").update(is_active=True)
+
+    seed_demo()
+
+    assert configs.count() == 2
+    assert list(configs.filter(is_active=True).values_list("prompt_version", flat=True)) == ["v1"]
 
 
 def test_reseeding_keeps_a_provider_switched_in_the_admin(seeded: None) -> None:
