@@ -91,6 +91,7 @@ def test_the_report_shows_metrics_and_every_changed_case(seeded: None) -> None:
     assert f"## Improvements (1)\n\n{improvement}" in report
     assert "## Still failing (1)\n\n- `faq-03`" in report
     assert "## Warnings" not in report  # same dataset, both completed
+    assert "## Stability" not in report  # one attempt per case says nothing about it
 
 
 def test_regressions_come_before_improvements(seeded: None) -> None:
@@ -153,6 +154,65 @@ def test_judge_scores_and_flipped_verdicts_are_compared(seeded: None) -> None:
     assert "| Avg grounding (1-5) | 5 | 2 | -3 (worse) |" in report
     assert "| Pass rate | 1 | 0 | -1 (worse) |" in report
     assert "- `faq-01` (faq): judge pass 5/5/4/5 → fail 2/2/4/5" in report
+
+
+def _repeated_run(prompt: str, outcomes: dict[str, str], **fields: Any) -> EvalRun:
+    """A run with several attempts per case: {"faq-01": "PPF"} passed twice, then failed."""
+    attempts = len(next(iter(outcomes.values())))
+    marks = "".join(outcomes.values())
+    metrics = {"resolution_rate": round(marks.count("P") / len(marks), 3)}
+    run = _run(prompt, {"unused": {"passed": True}}, repeat=attempts, metrics=metrics, **fields)
+    run.results.all().delete()
+    for case_id, attempts_of_case in outcomes.items():
+        for attempt, mark in enumerate(attempts_of_case, start=1):
+            result = {"passed": True} if mark == "P" else _failing("handoff", "expected handoff=True")
+            EvalResult.objects.create(
+                tenant=Tenant.objects.get(slug="stadtwerke-musterstadt"),
+                run=run,
+                case_id=case_id,
+                attempt=attempt,
+                category="faq",
+                language="de",
+                **result,
+            )
+    return run
+
+
+def test_repeated_runs_show_pass_rates_spread_and_unstable_cases(seeded: None) -> None:
+    a = _repeated_run("v1", {"faq-01": "PPP", "faq-02": "FFF", "faq-03": "PFP", "faq-04": "PPP"})
+    b = _repeated_run("v2", {"faq-01": "PFF", "faq-02": "PPP", "faq-03": "FPP", "faq-04": "PPP"})
+
+    report = compare_runs(a, b)
+
+    assert "| Attempts per case | 3 | 3 |" in report
+    assert "| Resolution rate per attempt | 0.75, 0.5, 0.75 | 0.75, 0.75, 0.75 |" in report
+    assert "| Spread (lowest to highest) | 0.5 to 0.75 | 0.75 to 0.75 |" in report
+    assert "| Unstable cases | 1 | 2 |" in report
+    assert "The spreads overlap: the difference in resolution rate may be chance." in report
+    assert "| `faq-01` | 3/3 | 1/3 | unstable in B |" in report
+    assert "| `faq-03` | 2/3 | 2/3 | unstable in A and B |" in report
+    assert "| `faq-04` | 3/3 | 3/3 |  |" in report
+    # A failed check that repeats is listed once.
+    regression = "- `faq-01` (faq) passed 3/3 → 1/3 (unstable): handoff: expected handoff=True\n"
+    assert f"## Regressions (1)\n\n{regression}" in report
+    assert "## Improvements (1)\n\n- `faq-02` (faq) passed 0/3 → 3/3: handoff" in report
+    assert "## Still failing (1)\n\n- `faq-03` (faq) passed 2/3 → 2/3 (unstable): handoff" in report
+
+
+def test_spreads_that_do_not_overlap_are_reported(seeded: None) -> None:
+    a = _repeated_run("v1", {"faq-01": "FF", "faq-02": "PF"})
+    b = _repeated_run("v2", {"faq-01": "PP", "faq-02": "PP"})
+    assert "The spreads do not overlap" in compare_runs(a, b)
+    assert "The spreads" not in compare_runs(b, b)  # no difference to explain
+
+
+def test_a_single_run_next_to_a_repeated_one_is_warned_about(seeded: None) -> None:
+    a = _run("v1", {"faq-01": {"passed": True}})
+    b = _repeated_run("v2", {"faq-01": "PF"})
+    report = compare_runs(a, b)
+    assert "different number of attempts per case" in report
+    assert "The spreads" not in report  # one attempt has no spread
+    assert "passed 1/1 → 1/2 (unstable)" in report
 
 
 def test_the_command_writes_the_report_to_a_file(seeded: None, tmp_path: Path) -> None:
