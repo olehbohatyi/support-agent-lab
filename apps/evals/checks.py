@@ -204,16 +204,14 @@ def _judge_metrics(outcomes: list[CaseOutcome]) -> dict[str, Any]:
         return {}
     scored = [r for r in records if "scores" in r]
     criteria = sorted({name for r in scored for name in r["scores"]})
-    costs = [r.get("cost_usd") for r in scored]
+    costs = [Decimal(r["cost_usd"]) for r in scored if r.get("cost_usd") is not None]
     return {
         "judge": {
             "cases": len(scored),
             "skipped": sum(1 for r in records if r.get("skipped")),  # nothing to judge, not a failure
             "errors": sum(1 for r in records if r.get("error")),
             # What the judge itself cost (the agent's cost is avg_cost_usd); None when not priced.
-            "total_cost_usd": (
-                str(sum((Decimal(c) for c in costs), Decimal(0))) if costs and None not in costs else None
-            ),
+            "total_cost_usd": (str(sum(costs, Decimal(0))) if scored and len(costs) == len(scored) else None),
             "pass_rate": _rate(sum(1 for r in scored if r["passed"]), len(scored)),
             "avg_scores": {
                 name: round(sum(r["scores"][name] for r in scored) / len(scored), 2) for name in criteria

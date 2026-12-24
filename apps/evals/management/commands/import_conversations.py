@@ -66,7 +66,8 @@ class Command(BaseCommand):
         except OSError as error:
             raise CommandError(str(error)) from error
 
-        candidates, totals, skipped = [], Counter[str](), 0
+        candidates: list[dict[str, Any]] = []
+        totals, skipped = Counter[str](), 0
         for number, line in enumerate(lines, start=1):
             if not line.strip():
                 continue

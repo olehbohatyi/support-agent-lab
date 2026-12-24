@@ -129,7 +129,8 @@ class CompletionConfig(BaseModel):
 
 
 class LLMProvider(Protocol):
-    name: str
+    @property
+    def name(self) -> str: ...
 
     def complete(
         self, messages: list[LLMMessage], tools: list[ToolSpec], config: CompletionConfig

@@ -341,8 +341,9 @@ def _observe_trace(conversation: Conversation, gated: set[str], observed: Observ
     observed.llm_calls = sum(r.llm_calls for r in runs)
     observed.max_llm_calls_per_turn = max((r.llm_calls for r in runs), default=0)
     observed.total_tokens = sum(r.total_tokens for r in runs)
-    costs = [r.cost_usd for r in runs]
-    observed.cost_usd = sum(costs, Decimal(0)) if costs and all(c is not None for c in costs) else None
+    # None when any run has no price: a partial sum would look like the full cost.
+    costs = [r.cost_usd for r in runs if r.cost_usd is not None]
+    observed.cost_usd = sum(costs, Decimal(0)) if runs and len(costs) == len(runs) else None
 
 
 def _git_state() -> tuple[str, bool | None]:
