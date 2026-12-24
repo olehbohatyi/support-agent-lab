@@ -34,6 +34,8 @@ DB (ADR-002, ADR-009), why synchronous views (ADR-016).
 
 **Consequences.** Every dependency must support 3.14. When a new library is added, check that first.
 
+**Revised in B-29.** Python 3.15 and the library versions of 2026-12-24. All compiled dependencies ship 3.15 wheels. The project is an application, not a library, so it supports one Python version and does not test older ones.
+
 ## ADR-002: Postgres for everything, including KB search (B-01)
 
 **Context.** The KB needs search in German and English; the PRD's non-goals exclude a vector database.
@@ -87,6 +89,12 @@ Anthropic specifics (per the current Claude API guidance):
 **Alternatives.** LangChain or LiteLLM give multi-provider support for free, but hide the request shape, retries and error classes, and the point here is to show those mechanics. Using the SDK's built-in retries is simpler, but then retry policy and logging live in two places.
 
 **Consequences.** Adding a provider means one class with a request builder, a response converter and an error mapper. `ProviderState` ties replayed history to the provider that produced it; another provider rebuilds assistant turns from the neutral fields. Pricing is a hand-maintained table (`pricing.py`, dated), so cost figures are estimates.
+
+**Revised in B-29: default model `claude-opus-5-6`** (was `claude-opus-5-5`). Prices, effort levels and request shape are the same, so only the model ID changed. Two points from the migration guide were checked:
+- **Conversations must be append-only.** The model answers 400 if the system prompt, the tools or an earlier message change under a thinking block that is sent back. Within a run the loop only appends, and a test now holds that. Between customer messages the history is rebuilt from stored text without thinking blocks, so a new system prompt or a shorter window is safe there.
+- **The model requires 30-day data retention.** An organization with a zero-retention agreement has to check its eligibility first.
+
+The committed eval reports were made with Opus 5.5 and keep that name; they say nothing about 5.6.
 
 **Follow-up (review of PR #4).** Retries are bounded twice: `max_attempts` and a wall-clock `total_budget_s` (90 s by default; an attempt that could not finish inside it is not started). A rate limit asking for longer than `max_delay_s` is raised at once instead of retried early. 408 joins 409 and 5xx as transient, matching the SDK's own set. An assistant turn with no content (a bare refusal) is not sent back. The test network guard also covers `connect_ex` and DNS lookups.
 

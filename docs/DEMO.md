@@ -27,15 +27,15 @@ why it works that way. Times are cumulative. Everything uses the synthetic demo 
    so the demo shows the finished report instead of waiting for it.
 
    ```bash
-   uv run python manage.py run_evals --prompt v1 --provider anthropic --model claude-opus-5-5 --judge-provider anthropic
+   uv run python manage.py run_evals --prompt v1 --provider anthropic --model claude-opus-5-6 --judge-provider anthropic
    ```
 
    ```bash
-   uv run python manage.py run_evals --prompt v2 --provider anthropic --model claude-opus-5-5 --judge-provider anthropic
+   uv run python manage.py run_evals --prompt v2 --provider anthropic --model claude-opus-5-6 --judge-provider anthropic
    ```
 
    ```bash
-   uv run python manage.py compare_evals <run-id-v1> <run-id-v2> --output evals/reports/<date>-claude-opus-5-5-v1-vs-v2.md
+   uv run python manage.py compare_evals <run-id-v1> <run-id-v2> --output evals/reports/<date>-claude-opus-5-6-v1-vs-v2.md
    ```
 
    A finished report is in the repo: `evals/reports/2026-12-23-claude-opus-5-5-cli-v1-vs-v2.md`.
