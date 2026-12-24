@@ -28,7 +28,9 @@ class ModelPrice:
 
 
 PRICES: dict[str, ModelPrice] = {
+    "claude-opus-5-6": ModelPrice(Decimal("4.00"), Decimal("20.00"), Decimal("0.20")),
     "claude-opus-5-5": ModelPrice(Decimal("4.00"), Decimal("20.00"), Decimal("0.20")),
+    "claude-sonnet-5-6": ModelPrice(Decimal("2.00"), Decimal("10.00"), Decimal("0.10")),
     "claude-sonnet-5-5": ModelPrice(Decimal("2.00"), Decimal("10.00"), Decimal("0.10")),
     # Up to 100K-token prompts; longer prompts are billed higher.
     "claude-haiku-5-5": ModelPrice(Decimal("0.10"), Decimal("0.50"), Decimal("0.01")),

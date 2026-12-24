@@ -41,7 +41,7 @@ from apps.agent.llm.registry import UnknownProviderError, build_provider, comple
 from apps.agent.llm.retry import RetryingProvider, RetryPolicy
 from apps.tenants.models import AgentConfig
 
-CONFIG = CompletionConfig(model="claude-opus-5-5", system="You help customers.")
+CONFIG = CompletionConfig(model="claude-opus-5-6", system="You help customers.")
 INVOICE_TOOL = ToolSpec(
     name="get_invoice_status",
     description="Look up an invoice of the current customer.",
@@ -177,7 +177,7 @@ def test_provider_is_selected_by_agent_config_field(settings: Any) -> None:
 
     assert isinstance(fake, RetryingProvider) and isinstance(fake.inner, FakeProvider)
     assert isinstance(real, RetryingProvider) and isinstance(real.inner, AnthropicProvider)
-    assert completion_config(config).model == "claude-opus-5-5"
+    assert completion_config(config).model == "claude-opus-5-6"
     config.model = "claude-sonnet-5-5"
     assert completion_config(config).model == "claude-sonnet-5-5"
 
@@ -209,7 +209,7 @@ def _message(content: list[dict[str, Any]], stop_reason: str, **extra: Any) -> B
             "id": "msg_1",
             "type": "message",
             "role": "assistant",
-            "model": "claude-opus-5-5",
+            "model": "claude-opus-5-6",
             "stop_reason": stop_reason,
             "stop_sequence": None,
             "content": content,
@@ -237,9 +237,9 @@ def test_anthropic_request_uses_current_api_conventions() -> None:
     AnthropicProvider(client).complete([LLMMessage.user("Hallo")], [INVOICE_TOOL], CONFIG)
 
     request = client.messages.requests[0]
-    assert request["model"] == "claude-opus-5-5"
+    assert request["model"] == "claude-opus-5-6"
     assert request["system"] == "You help customers."
-    assert "thinking" not in request  # always on for Opus 5.5; effort controls depth
+    assert "thinking" not in request  # always on for Opus 5.6; effort controls depth
     assert "tool_choice" not in request  # forced tool choice is a 400 on current models
     assert request["output_config"] == {"effort": "medium"}
     assert request["betas"] == [FALLBACK_BETA] and request["fallbacks"] == "default"
@@ -258,7 +258,7 @@ def test_anthropic_response_is_normalized_and_keeps_thinking_for_replay() -> Non
     assert response.tool_calls[0].name == "get_invoice_status"
     assert response.tool_calls[0].arguments == {"invoice_number": "SM-R-9001"}
     assert (response.usage.input_tokens, response.usage.output_tokens) == (120, 40)
-    assert response.model == "claude-opus-5-5"
+    assert response.model == "claude-opus-5-6"
     assert response.provider_state is not None
     assert response.provider_state.blocks[0] == {"type": "thinking", "thinking": "", "signature": "sig-abc"}
 
@@ -273,7 +273,7 @@ def test_tool_round_trip_replays_assistant_blocks_unchanged_and_merges_tool_resu
         LLMMessage.tool_result("toolu_1", '{"status": "open"}'),
         LLMMessage.tool_result("toolu_2", "invoice not found", is_error=True),
     ]
-    wire = to_anthropic_messages(history, model="claude-opus-5-5")
+    wire = to_anthropic_messages(history, model="claude-opus-5-6")
 
     assert wire[1] == {"role": "assistant", "content": first.provider_state.blocks}  # type: ignore[union-attr]
     assert wire[2]["role"] == "user"
@@ -290,7 +290,7 @@ def test_assistant_message_without_provider_state_is_rebuilt_from_fields() -> No
         provider_state=ProviderState(provider="fake", model="fake-model", blocks=[{"type": "x"}]),
     )
 
-    wire = to_anthropic_messages([LLMMessage.user("?"), message], model="claude-opus-5-5")
+    wire = to_anthropic_messages([LLMMessage.user("?"), message], model="claude-opus-5-6")
 
     assert wire[1]["content"] == [
         {"type": "text", "text": "Moment."},
@@ -384,7 +384,7 @@ def test_provider_raises_gateway_errors_and_retry_layer_handles_them() -> None:
 def test_cost_estimate_for_known_and_unknown_models() -> None:
     usage = fake_text("x").usage.model_copy(update={"input_tokens": 1_000_000, "output_tokens": 100_000})
 
-    assert estimate_cost_usd("claude-opus-5-5", usage) == Decimal("6.000000")  # 4.00 + 0.1 * 20.00
+    assert estimate_cost_usd("claude-opus-5-6", usage) == Decimal("6.000000")  # 4.00 + 0.1 * 20.00
     assert estimate_cost_usd("some-unknown-model", usage) is None
 
 
@@ -453,7 +453,7 @@ def test_empty_assistant_turn_is_not_sent() -> None:
     refusal = _message([], "refusal")
     response = AnthropicProvider(_StubClient(refusal)).complete([LLMMessage.user("?")], [], CONFIG)
 
-    wire = to_anthropic_messages([LLMMessage.user("?"), response.as_message()], model="claude-opus-5-5")
+    wire = to_anthropic_messages([LLMMessage.user("?"), response.as_message()], model="claude-opus-5-6")
 
     assert wire == [{"role": "user", "content": "?"}]
 

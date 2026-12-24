@@ -9,8 +9,8 @@ from apps.tenants.models import AgentConfig
 
 DEFAULT_MODELS: dict[str, str] = {
     AgentConfig.Provider.FAKE: "fake-model",
-    AgentConfig.Provider.ANTHROPIC: "claude-opus-5-5",
-    AgentConfig.Provider.CLAUDE_CLI: "claude-opus-5-5",
+    AgentConfig.Provider.ANTHROPIC: "claude-opus-5-6",
+    AgentConfig.Provider.CLAUDE_CLI: "claude-opus-5-6",
 }
 
 

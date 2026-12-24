@@ -124,7 +124,7 @@ class CompletionConfig(BaseModel):
     system: str = ""
     max_tokens: int = 16_000
     timeout_s: float = 60.0
-    # Set explicitly: on Claude Opus 5.5 the API default is "medium".
+    # Set explicitly: on Claude Opus 5.6 the API default is "medium".
     effort: Effort | None = "medium"
 
 
