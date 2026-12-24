@@ -13,7 +13,7 @@ Issue titles carry the PRD key, e.g. "[B-05] Agent loop" (OLE-56).
 - One Linear issue = one branch `b-XX-short-name`; small commits; reference the issue key.
 - `main` takes changes only through a pull request with green CI (jobs `lint` and `test`).
 - Exception: Dependabot pull requests need no Linear issue and no `docs/LEARNING.md` entry. Oleh merges them.
-- Before each commit: `uv run ruff check`, `uv run ruff format`, `uv run pytest` must pass.
+- Before each commit: `uv run ruff check`, `uv run ruff format`, `uv run mypy`, `uv run pytest` must pass.
 - Work in dependency order from the PRD. If blocked or the spec is ambiguous, STOP and ask.
 - Mark acceptance criteria in the issue when done; do not mark done without a test or a manual check.
 - Move the Linear issue: In Progress when starting, In Review when the diff is ready, Done after Oleh's review.
@@ -46,6 +46,7 @@ Oleh reviews every diff.
 - `uv run pytest`
 - `uv run python manage.py llm_ping --provider claude_cli` — one real model call through the local CLI
 - `uv run ruff check . && uv run ruff format --check .`
+- `uv run mypy` — strict type check of `apps` and `config`
 
 ## Decisions
 Record non-trivial choices in `docs/DECISIONS.md` (context, decision, alternatives, consequences).

@@ -452,3 +452,19 @@ The committed eval reports were made with Opus 5.5 and keep that name; they say 
 - Security alerts are on, and a fix for a vulnerable dependency comes as its own pull request without waiting for the weekly run.
 - `main` accepts only a pull request with green `lint` and `test`; force pushes and deletion are blocked. No approval is required, because the project has one maintainer, who cannot approve their own pull request. The rule has no bypass, not even for the owner. It is a repository setting, not a file in the repo.
 - Renovate can do more (it also updates `.python-version`), but needs a third-party app with write access. Python itself is upgraded by hand once a year.
+
+## ADR-020: mypy in strict mode (B-30)
+
+**Context.** The code had type hints everywhere, but nothing checked them. Hints that no one checks go stale and mislead the reader.
+
+**Decision.**
+- mypy with the Django, DRF and pydantic plugins checks `apps` and `config` in strict mode, locally and in the CI `lint` job.
+- `TenantQuerySet` is generic, so `Model.objects.for_tenant(tenant)` keeps the model type. Before that, everything after `for_tenant` was `Any` and went unchecked.
+- One rule is off for `apps.*.admin`: the stubs want `ModelAdmin[Model]`, which crashes at import unless Django is patched at runtime.
+
+**Alternatives.**
+- Default mode: fewer errors to fix (14 instead of 35), but it lets untyped generics and `Any` through, which is where the `for_tenant` gap was.
+- pyright or ty: faster, but without the Django plugin they do not know the types of model fields.
+- Checking `tests` too: test doubles would need many casts for little gain.
+
+**Consequences.** mypy stays below 2.5 until the stubs support it (the `compatible-mypy` extra holds it back). A cold run takes about a minute locally, later runs use the cache.
