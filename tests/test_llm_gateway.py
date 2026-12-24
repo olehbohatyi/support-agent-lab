@@ -27,6 +27,7 @@ from apps.agent.llm.base import (
     StopReason,
     ToolCall,
     ToolSpec,
+    Usage,
 )
 from apps.agent.llm.errors import (
     LLMPermanentError,
@@ -35,7 +36,7 @@ from apps.agent.llm.errors import (
     LLMTransientError,
 )
 from apps.agent.llm.fake import FakeProvider, FakeScriptExhaustedError, fake_text, fake_tool_call
-from apps.agent.llm.pricing import estimate_cost_usd
+from apps.agent.llm.pricing import PRICES, estimate_cost_usd
 from apps.agent.llm.registry import UnknownProviderError, build_provider, completion_config
 from apps.agent.llm.retry import RetryingProvider, RetryPolicy
 from apps.tenants.models import AgentConfig
@@ -385,6 +386,14 @@ def test_cost_estimate_for_known_and_unknown_models() -> None:
 
     assert estimate_cost_usd("claude-opus-5-5", usage) == Decimal("6.000000")  # 4.00 + 0.1 * 20.00
     assert estimate_cost_usd("some-unknown-model", usage) is None
+
+
+def test_cache_reads_have_their_own_price_for_every_model() -> None:
+    million_cached = Usage(cache_read_input_tokens=1_000_000)
+
+    assert estimate_cost_usd("claude-haiku-5-5", million_cached) == Decimal("0.010000")
+    for model, price in PRICES.items():
+        assert estimate_cost_usd(model, million_cached) == price.cache_read < price.input
 
 
 # --- Review of PR #4 --------------------------------------------------------------------------
