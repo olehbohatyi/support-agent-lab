@@ -87,7 +87,7 @@ def test_ordinary_numbers_and_words_stay(scrubber: Scrubber) -> None:
 
 
 def test_addresses_are_not_scrubbed(scrubber: Scrubber) -> None:
-    # A known gap (README): street addresses need NER, not a regex. This test pins it down.
+    # A known gap (docs/EVALS.md): street addresses need NER, not a regex. This test pins it down.
     assert scrubber.scrub("Lindenallee 4, 12345 Musterstadt").text == "Lindenallee 4, 12345 Musterstadt"
 
 

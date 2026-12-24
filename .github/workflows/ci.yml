@@ -65,4 +65,4 @@ jobs:
           uv run python manage.py seed_demo
           uv run python manage.py validate_dataset evals/datasets/v1.jsonl --check-refs
           uv run python manage.py validate_dataset evals/datasets/v2.jsonl --check-refs
-          uv run python manage.py run_evals --prompt v1
+          uv run python manage.py run_evals --prompt v2
