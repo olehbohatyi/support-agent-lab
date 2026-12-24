@@ -62,6 +62,8 @@ DB (ADR-002, ADR-009), why synchronous views (ADR-016).
 
 **Consequences.** Django's default `objects.all()` still exists, so the rule is enforced by convention and tests, not by the database. Admin intentionally sees all tenants. Bulk operations (`bulk_create`, `update()`) skip `save()` and so skip the FK check. Don't use them for cross-entity writes. The save-time check reuses an already-loaded related object; otherwise it reads only that row's `tenant_id`, so it costs at most one small query per FK.
 
+**Revised in B-26.** Two queries by primary key had slipped past `for_tenant`. They could not leak (the row had already been loaded for the tenant), but the rule is only useful without exceptions. A test now scans `apps/` for `Model.objects.<method>` on tenant-scoped models and allows only `for_tenant`, `create` and `update_or_create`. It reads source text, so it does not see queries through related managers or a manager passed around as a variable.
+
 **Follow-up constraints (review of PR #3).** One active `AgentConfig` per `(tenant, name)` (partial unique index), so the runtime never has to guess which version to load. Evals select a version explicitly. `Tenant.api_token_hash` is unique when not blank. `MeterReading` is unique per `(tenant, contract, read_on)`, so a retried tool call cannot insert a duplicate. Default orderings use plain columns (`conversation_id`, not `conversation`), because ordering by a FK name adds a join.
 
 ## ADR-005: Own LLM gateway instead of a framework (B-03)
@@ -175,6 +177,8 @@ Anthropic specifics (per the current Claude API guidance):
 - **Rate limit.** `AGENT_MESSAGE_RATE` (default `30/min`) per tenant on the message endpoint, since each message can cost model tokens. Counts live in Django's cache (per process with the default local-memory cache; a shared cache in production).
 - A replay reports the conversation's **current** status, documented in the README.
 - A unique `(conversation, request_id)` constraint was not added: after a stale takeover the same id legitimately appears on the abandoned run and the new one.
+
+**Revised in B-26: no `closed` status.** Nothing ever set it, since the PRD has no way to close a conversation. A conversation ends when a person takes over. The status comes back together with the feature that needs it.
 
 ## ADR-009: Knowledge base on Postgres FTS and a Context Builder (B-07)
 
