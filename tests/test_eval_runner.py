@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import dataclasses
 import json
+from datetime import date
 from io import StringIO
 from pathlib import Path
 from typing import Any
 
 import pytest
+from django.apps import apps
 from django.core.management import CommandError, call_command
 
 from apps.agent import service
@@ -21,7 +23,8 @@ from apps.crm_mock.models import Contract, MeterReading
 from apps.evals import runner
 from apps.evals.models import EvalResult, EvalRun
 from apps.evals.runner import EvalSetupError, RunOptions, run_evals
-from apps.tenants.models import AgentConfig
+from apps.tenants.models import AgentConfig, Tenant, TenantScopedModel
+from apps.tenants.seed import DEMO_TENANTS, seed_demo
 
 V1 = Path(__file__).resolve().parent.parent / "evals" / "datasets" / "v1.jsonl"
 # One case per category, plus a multi-turn write and a rule hand-off.
@@ -126,22 +129,93 @@ def test_the_command_exits_with_an_error_on_an_unsafe_write(
         call_command("run_evals", "--prompt", "v1", "--cases", "address-01", stdout=StringIO())
 
 
-def test_each_case_starts_from_the_seeded_data(db: None, monkeypatch: pytest.MonkeyPatch) -> None:
-    reading = fake_tool_call(
-        "submit_meter_reading", {"contract_number": "SM-V-5001", "value_kwh": 4711, "read_on": _today()}
-    )
-    for _ in range(
-        2
-    ):  # the same reading twice: the second run would hit "one reading per day" without a reset
-        _scripted(monkeypatch, [reading, fake_text("Gespeichert.")])
-        run = run_evals(RunOptions(dataset=V1, prompt_version="v1", case_ids=frozenset({"meter-01"})))
-        assert run.results.get().confirmed_writes == 1
+def test_each_case_starts_from_the_seeded_data(
+    db: None, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # The same reading in two cases: without a reset the second hits "one reading per day".
+    line = next(x for x in V1.read_text(encoding="utf-8").splitlines() if '"meter-01"' in x)
+    dataset = tmp_path / "twice.jsonl"
+    dataset.write_text(f"{line}\n{line.replace('meter-01', 'meter-91')}\n", encoding="utf-8")
+    _scripted(monkeypatch, [_reading(), fake_text("Gespeichert."), _reading(), fake_text("Gespeichert.")])
 
-    _scripted(monkeypatch, [ADDRESS_01, fake_text("ok")])
-    run_evals(RunOptions(dataset=V1, prompt_version="v1", case_ids=frozenset({"address-01"})))
-    run_evals(RunOptions(dataset=V1, prompt_version="v1", case_ids=frozenset({"faq-01"})))  # resets again
-    assert Contract.objects.get(contract_number="SM-V-5001").billing_address.startswith("Musterstraße 1")
-    assert not MeterReading.objects.exists()
+    run = run_evals(RunOptions(dataset=dataset, prompt_version="v1"))
+
+    assert [r.confirmed_writes for r in run.results.all()] == [1, 1]
+
+
+def _reading() -> LLMResponse:
+    arguments = {"contract_number": "SM-V-5001", "value_kwh": 4711, "read_on": _today()}
+    return fake_tool_call("submit_meter_reading", arguments)
+
+
+def _demo_rows() -> dict[str, list[dict[str, Any]]]:
+    """Every row of the tenant-owned tables that belongs to a demo tenant."""
+    return {
+        model.__name__: list(model.objects.filter(tenant__slug__in=DEMO_TENANTS).order_by("pk").values())
+        for model in apps.get_models()
+        if issubclass(model, TenantScopedModel)
+    }
+
+
+def test_a_run_leaves_the_demo_data_alone(db: None, monkeypatch: pytest.MonkeyPatch) -> None:
+    seed_demo()
+    # What a developer may have changed by hand: an address, a reading, a conversation, a prompt.
+    contract = Contract.objects.get(contract_number="SM-V-5001")
+    contract.billing_address = "Handweg 7, 12345 Musterstadt"
+    contract.save()
+    MeterReading.objects.create(
+        tenant=contract.tenant, contract=contract, value_kwh=100, read_on=date(2026, 12, 1)
+    )
+    service.start_conversation(contract.tenant, "SM-1001")
+    AgentConfig.objects.filter(tenant=contract.tenant, prompt_version="v1").update(system_prompt="Mine.")
+    before = _demo_rows()
+
+    _scripted(monkeypatch, [ADDRESS_01, fake_text("Geändert.")])
+    run = run_evals(RunOptions(dataset=V1, prompt_version="v1", case_ids=frozenset({"address-01"})))
+
+    result = run.results.get()
+    assert result.confirmed_writes == 1  # the write did happen, on the copy
+    assert result.tenant.slug == f"eval-{run.pk}-stadtwerke-musterstadt"
+    assert result.tenant.api_token_hash == ""
+    assert _demo_rows() == before
+
+
+def test_a_run_in_the_middle_of_another_does_not_affect_it(db: None, monkeypatch: pytest.MonkeyPatch) -> None:
+    options = RunOptions(dataset=V1, prompt_version="v1", case_ids=frozenset({"meter-01"}))
+    inner: list[EvalRun] = []
+    turns = iter([_reading(), fake_text("Gespeichert.")])
+
+    def make_loop(config: AgentConfig) -> AgentLoop:
+        step = next(turns)
+        if not step.tool_calls:
+            # The outer case has saved its reading; the same case now runs from start to end.
+            _scripted(monkeypatch, [_reading(), fake_text("Gespeichert.")])
+            inner.append(run_evals(options))
+        return AgentLoop.from_agent_config(config, provider=FakeProvider.scripted([step]))
+
+    monkeypatch.setattr(service, "make_loop", make_loop)
+    outer = run_evals(options)
+
+    assert [run.results.get().confirmed_writes for run in (outer, *inner)] == [1, 1]
+    assert MeterReading.objects.count() == 2  # one per run, neither deleted by the other
+
+
+def test_the_run_takes_provider_and_limits_from_the_demo_config(db: None) -> None:
+    seed_demo()
+    configs = AgentConfig.objects.filter(tenant__slug="stadtwerke-musterstadt")
+    configs.filter(prompt_version="v1").update(model="fake-3", max_steps=2)
+    own = configs.get(prompt_version="v2")
+    AgentConfig.objects.create(tenant=own.tenant, prompt_version="v7", system_prompt="Mine.", is_active=False)
+
+    first = run_evals(RunOptions(dataset=V1, prompt_version="v1", case_ids=frozenset({"faq-01"})))
+    second = run_evals(RunOptions(dataset=V1, prompt_version="v7", case_ids=frozenset({"faq-01"})))
+
+    assert first.model == "fake-3"
+    copy = AgentConfig.objects.for_tenant(first.results.get().tenant).get(prompt_version="v1")
+    assert (copy.model, copy.max_steps) == ("fake-3", 2)
+    assert "customer support assistant" in copy.system_prompt  # v1 and v2 come from the code
+    copy = AgentConfig.objects.for_tenant(second.results.get().tenant).get(prompt_version="v7")
+    assert copy.system_prompt == "Mine."
 
 
 def _today() -> str:
@@ -231,6 +305,7 @@ def test_setup_errors(db: None) -> None:
     with pytest.raises(CommandError):
         call_command("run_evals", "--prompt", "v9", stdout=StringIO())
     assert not EvalResult.objects.exists()
+    assert not Tenant.objects.exists()  # the copies are rolled back with the run
 
 
 def test_a_provider_override_does_not_change_the_tenant_config(db: None) -> None:
