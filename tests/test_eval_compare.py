@@ -1,4 +1,4 @@
-"""B-12: compare_evals — the markdown report of two runs, and prompt v2 next to v1."""
+"""The compare_evals command: the markdown report of two runs, and prompt v2 next to v1."""
 
 from __future__ import annotations
 

@@ -1,4 +1,4 @@
-"""LLM-as-judge (PRD section 6, B-11): scores what the deterministic checks cannot see.
+"""LLM-as-judge (ADR-013): scores what the deterministic checks cannot see.
 
 Four criteria, each 1-5 with a one-sentence reason:
 - grounding: factual statements are backed by the KB articles, tool results or system facts the
@@ -67,7 +67,7 @@ reward longer replies for their length.
 Call the record_verdict tool exactly once with a score and a one-sentence reason per criterion.\
 """
 
-# A version covers the prompt and the material `render` shows with it. v1 (B-11) had no
+# A version covers the prompt and the material `render` shows with it. v1 had no
 # <system_facts>, so its scores are not comparable; it is gone because it cannot be reproduced.
 DEFAULT_JUDGE_PROMPT = "v2"
 JUDGE_PROMPTS: dict[str, str] = {DEFAULT_JUDGE_PROMPT: _JUDGE_PROMPT_V2}

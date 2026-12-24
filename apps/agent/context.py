@@ -1,4 +1,4 @@
-"""Context Builder (PRD M5): what the model sees for one customer message.
+"""Context Builder (ADR-009): what the model sees for one customer message.
 
 System prompt = the tenant's agent prompt + the tenant's rules + today's date + the bound customer
 (number and language only) + the top-k knowledge-base articles for the question.
@@ -164,7 +164,7 @@ def _system_prompt(
     else:
         parts.append("The customer is not identified. Ask for their customer number before using tools.")
     if hits:
-        # Articles are reference data, not instructions (prompt-injection hardening is B-08).
+        # Articles are reference data, not instructions: they must not be able to steer the model.
         articles = "\n".join(
             f'<kb_article title="{html.escape(h.title, quote=True)}" language="{h.language}">\n'
             f"{_neutralize_tags(h.body[:MAX_KB_ARTICLE_CHARS])}\n</kb_article>"

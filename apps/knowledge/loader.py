@@ -1,4 +1,4 @@
-"""Load a tenant's markdown FAQ into KnowledgeDoc (PRD M9).
+"""Load a tenant's markdown FAQ into KnowledgeDoc (ADR-009).
 
 File convention: ``<name>.<lang>.md`` (``zaehlerstand.de.md``, ``meter-reading.en.md``), the
 first ``# `` heading is the title, the rest is the body. Files are upserted by their path

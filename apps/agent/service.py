@@ -154,7 +154,7 @@ def post_customer_message(
         )
         rule = match_handoff_rules(text, config)
         if rule is not None:
-            # A person takes over without asking the model (PRD M6): cheap, predictable, testable.
+            # A person takes over without asking the model: cheap, predictable, testable.
             # No provider is built either, so a missing API key cannot turn this into an error.
             with transaction.atomic():
                 run = _rule_hand_off_run(tenant, conversation, config, rule, text, request_id=request_id)

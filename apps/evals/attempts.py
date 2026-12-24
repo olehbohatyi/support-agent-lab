@@ -1,4 +1,4 @@
-"""Results of one eval run grouped by case (B-32).
+"""Results of one eval run grouped by case: how often each one passed.
 
 With ``run_evals --repeat N`` a case has N results. A model does not answer the same way twice, so
 a case can pass in some attempts and fail in others: it is *unstable*, and one run of it proves little.

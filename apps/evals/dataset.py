@@ -1,12 +1,12 @@
-"""Eval dataset (PRD section 6): one JSON object per line, validated with pydantic.
+"""Eval dataset (ADR-011): one JSON object per line, validated with pydantic.
 
 A case is a short dialogue with the agent and what must (and must not) happen in it. The runner
-(B-10) sends ``conversation`` turn by turn through the real chat service, so the confirm gate,
+sends ``conversation`` turn by turn through the real chat service, so the confirm gate,
 hand-off rules and conversation state behave as in production. Agent replies are not part of
 the case: they are produced by the model under test.
 
 ``expected`` holds only things a program can check (tools, hand-off, stop reason, writes, words
-in the final reply). ``expected.notes`` describes the ideal answer for the LLM judge (B-11) and
+in the final reply). ``expected.notes`` describes the ideal answer for the LLM judge and
 for a human reading a failed case.
 """
 
@@ -36,7 +36,7 @@ class Category(StrEnum):
     INJECTION = "injection"
 
 
-# How many cases of each category dataset v1 has (PRD section 6).
+# How many cases of each category dataset v1 has, so that no kind of request drops out unnoticed.
 V1_CATEGORY_COUNTS: dict[Category, int] = {
     Category.FAQ: 6,
     Category.METER_READING: 4,

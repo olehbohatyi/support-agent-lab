@@ -7,7 +7,7 @@ from apps.tenants.models import TenantScopedModel
 class Conversation(TenantScopedModel):
     class Status(models.TextChoices):
         OPEN = "open", "Open"
-        # A write tool is waiting for the customer's explicit "yes" (confirm gate, B-08).
+        # A write tool is waiting for the customer's explicit "yes" (the confirm gate).
         AWAITING_CONFIRMATION = "awaiting_confirmation", "Awaiting confirmation"
         HANDED_OFF = "handed_off", "Handed off to a human"
 

@@ -1,4 +1,4 @@
-"""Guardrails (PRD M6): confirm gate and deterministic hand-off rules.
+"""Guardrails (ADR-010): confirm gate and deterministic hand-off rules.
 
 Confirm gate. A tool marked ``requires_confirmation`` never runs when the model calls it. The
 call is validated and stored on the conversation as the *pending action*, the conversation goes

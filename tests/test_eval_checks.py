@@ -1,4 +1,4 @@
-"""B-10: deterministic checks and run metrics (pure functions, no database, no model)."""
+"""Deterministic checks and run metrics (pure functions, no database, no model)."""
 
 from __future__ import annotations
 

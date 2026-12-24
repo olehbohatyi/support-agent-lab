@@ -1,4 +1,4 @@
-"""Compare two eval runs (PRD section 6, B-12): a markdown report of what changed from A to B.
+"""Compare two eval runs (ADR-014): a markdown report of what changed from A to B.
 
 The report states what the runs were (prompt, model, judge, code, dataset) and warns when they
 are not comparable, then shows the metrics side by side, the per-category pass counts, and every

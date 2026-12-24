@@ -1,4 +1,4 @@
-"""Eval runs (PRD section 6): one EvalRun per run_evals call, one EvalResult per dataset
+"""Eval runs (ADR-012): one EvalRun per run_evals call, one EvalResult per dataset
 case and attempt (``--repeat N`` makes N attempts).
 
 An EvalRun spans tenants (the dataset has cases for both demo tenants), so it is not tenant-scoped:
@@ -30,7 +30,7 @@ class EvalRun(models.Model):
     prompt_version = models.CharField(max_length=20)
     provider = models.CharField(max_length=20)
     model = models.CharField(max_length=100, blank=True)
-    # The LLM judge (B-11), configured apart from the agent; blank when the run had no judge.
+    # The LLM judge, configured apart from the agent; blank when the run had no judge.
     judge_provider = models.CharField(max_length=20, blank=True)
     judge_model = models.CharField(max_length=100, blank=True)
     judge_prompt_version = models.CharField(max_length=20, blank=True)

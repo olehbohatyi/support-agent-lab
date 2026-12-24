@@ -1,4 +1,4 @@
-"""B-05: agent loop, stop reasons, budgets and trace."""
+"""Agent loop, stop reasons, budgets and trace."""
 
 from __future__ import annotations
 
@@ -320,7 +320,7 @@ def test_a_refusal_hands_off(ctx: ToolContext) -> None:
 
 
 def test_awaiting_confirmation_ends_the_run(ctx: ToolContext) -> None:
-    # The confirm gate itself is B-08; the loop already stops when a tool sets the status.
+    # The confirm gate has its own tests (test_guardrails); the loop itself stops when a tool sets the status.
     def ask_for_confirmation(tool_ctx: ToolContext, args: object) -> dict[str, object]:
         tool_ctx.conversation.status = Conversation.Status.AWAITING_CONFIRMATION
         tool_ctx.conversation.save(update_fields=["status"])

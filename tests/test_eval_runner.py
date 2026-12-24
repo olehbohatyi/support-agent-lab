@@ -1,4 +1,4 @@
-"""B-10: the eval runner on FakeProvider — determinism, storage, and the unsafe-write rule."""
+"""The eval runner on FakeProvider — determinism, storage, and the unsafe-write rule."""
 
 from __future__ import annotations
 

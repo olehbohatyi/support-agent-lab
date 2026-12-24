@@ -7,7 +7,7 @@ from apps.tenants.models import AgentConfig, Tenant
 class TenantAdmin(admin.ModelAdmin):
     list_display = ["name", "slug", "created_at"]
     search_fields = ["name", "slug"]
-    # The hash is set by the token command (B-06), never typed in by hand.
+    # The hash is set by the `issue_token` command, never typed in by hand.
     readonly_fields = ["api_token_hash", "created_at"]
 
 

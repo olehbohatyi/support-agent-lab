@@ -1,4 +1,4 @@
-"""B-04: tool registry and mock-CRM tools."""
+"""Tool registry and mock-CRM tools."""
 
 from __future__ import annotations
 
@@ -298,7 +298,7 @@ def test_unexpected_handler_error_becomes_a_generic_result(world: World) -> None
     assert "hunter2" not in result.to_content()  # internals are not leaked to the model
 
 
-# --- Through the FakeProvider (B-04 acceptance) -------------------------------------------------
+# --- Through the FakeProvider ------------------------------------------------------------------
 
 
 def test_a_tool_is_called_through_the_fake_provider(world: World) -> None:

@@ -1,4 +1,4 @@
-"""B-13: the PII scrubber and import_conversations."""
+"""The PII scrubber and import_conversations."""
 
 from __future__ import annotations
 

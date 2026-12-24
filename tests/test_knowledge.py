@@ -1,4 +1,4 @@
-"""B-07: knowledge-base loading and Postgres full-text search."""
+"""Knowledge-base loading and Postgres full-text search."""
 
 from __future__ import annotations
 

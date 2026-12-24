@@ -1,4 +1,4 @@
-"""B-08: guardrails — confirm gate, prompt injection, tool allowlist, hand-off rules.
+"""Guardrails — confirm gate, prompt injection, tool allowlist, hand-off rules.
 
 The model is a scripted FakeProvider that does whatever the attack wants (it "obeys" the
 injection). The guarantees must hold anyway, because they live in code, not in the prompt.

@@ -4,7 +4,7 @@ from django.http import HttpRequest
 from apps.agent.models import AgentRun, AgentStep, ToolInvocation
 
 # Staff admin sees every tenant on purpose (support operators of the platform). Tenant-facing
-# access goes through the API (B-06), where every query is scoped with for_tenant().
+# access goes through the API, where every query is scoped with for_tenant().
 
 
 class ViewOnlyMixin:

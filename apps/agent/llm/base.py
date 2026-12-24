@@ -20,7 +20,7 @@ class Role(StrEnum):
 
 
 class ToolSpec(BaseModel):
-    """A tool the model may call. ``input_schema`` is JSON Schema (generated from pydantic in B-04)."""
+    """A tool the model may call. ``input_schema`` is JSON Schema (generated from a pydantic model)."""
 
     model_config = ConfigDict(frozen=True)
 

@@ -32,7 +32,7 @@ class ToolInvocation(TenantScopedModel):
 
 
 class AgentRun(TenantScopedModel):
-    """One pass of the agent loop: from a customer message to a stop reason (PRD M4, M8).
+    """One pass of the agent loop: from a customer message to a stop reason (ADR-007).
 
     The run keeps the history it started from (``input_messages``); its steps keep every model
     reply and tool result in order. Together they rebuild the exact transcript

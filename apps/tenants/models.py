@@ -20,14 +20,14 @@ class TenantMismatchError(ValueError):
 class Tenant(models.Model):
     name = models.CharField(max_length=200)
     slug = models.SlugField(max_length=64, unique=True)
-    # sha256 of the API token; the token itself is never stored (issued in B-06).
+    # sha256 of the API token; the token itself is never stored (see `issue_token`).
     api_token_hash = models.CharField(max_length=64, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
         ordering = ["slug"]
         constraints = [
-            # B-06 looks tenants up by this hash, so it must identify exactly one tenant.
+            # The API looks tenants up by this hash, so it must identify exactly one tenant.
             # Blank (no token issued yet) is allowed for many tenants.
             models.UniqueConstraint(
                 fields=["api_token_hash"],
