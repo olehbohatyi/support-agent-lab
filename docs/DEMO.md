@@ -38,7 +38,7 @@ why it works that way. Times are cumulative. Everything uses the synthetic demo 
    uv run python manage.py compare_evals <run-id-v1> <run-id-v2> --output evals/reports/<date>-claude-opus-5-6-v1-vs-v2.md
    ```
 
-   A finished report is in the repo: `evals/reports/2026-12-23-claude-opus-5-5-cli-v1-vs-v2.md`.
+   A finished report is in the repo: `evals/reports/2026-12-24-claude-opus-5-6-cli-v1-vs-v2.md`.
 
 4. In the admin, set `provider` to `anthropic` on the active `support v1` config of Stadtwerke
    Musterstadt (demo). If you forget, part 2 runs on the fake provider and only echoes.
@@ -170,10 +170,10 @@ model saw, which tool it called with which arguments, and why it stopped.
 Show the commands from "Before the demo" and open the report in `evals/reports/`.
 
 Why: 30 synthetic cases, checked by code (tools called or not, hand-off, unsafe writes) plus an
-LLM judge for tone and correctness. I expected v2 to win. It didn't: both pass 30 of 30, and v2 costs
-about 14% more, so v1 stays active. That dataset is too easy for this model,
-so I added 15 harder cases. There v2 invents less in both runs, but mostly in one case, which is a hint and
-not proof. The judge still earned its place: it found that fixed texts came in German when the
+LLM judge for tone and correctness. I expected v2 to win. The checks see no difference: both pass every
+case in all 3 attempts, and so do the 15 harder cases I added later. The judge scores v2 slightly higher,
+because it adds less that is not in the sources, but more than half of the gap comes from two cases. That is
+a hint and not proof, so v1 stays active. The judge still earned its place: it found that fixed texts came in German when the
 customer wrote in English, which is fixed now (ADR-018).
 
 ## If something goes wrong

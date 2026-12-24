@@ -371,6 +371,8 @@ The committed eval reports were made with Opus 5.5 and keep that name; they say 
 
 **Revised in B-32: runs with several attempts per case.** Cases are compared by pass rate, and a changed case is marked when it is unstable. The report compares the lowest and highest resolution rate of the two runs and says when they overlap. This is a rule of thumb, not a significance test: with a few attempts a p-value would promise more than the data holds.
 
+**New reports in B-34** (2026-12-24, Claude Opus 5.6 through the CLI, both datasets, 3 attempts per case). Both prompts pass every attempt. The judge scores v2 slightly higher on dataset v1 (no_invented_facts 4.89 against 4.76) and the same within 0.02 on dataset v2. The older reports stay in the repository: they describe the code and the model of their date.
+
 ## ADR-015: A rule-based PII scrubber for importing dialogues into evals (B-13)
 
 **Context.** The best eval cases come from real dialogues, but real dialogues contain personal data (DSGVO). The import path has to show how that data is removed before a dialogue becomes an eval candidate. In this repo, only synthetic data exists.
