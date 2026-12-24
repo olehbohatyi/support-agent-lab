@@ -22,8 +22,8 @@ class ViewOnlyMixin:
 
 class AgentStepInline(ViewOnlyMixin, admin.TabularInline):
     model = AgentStep
-    fields = ["index", "kind", "latency_ms", "input_tokens", "output_tokens", "payload"]
-    readonly_fields = fields
+    readonly_fields = ("index", "kind", "latency_ms", "input_tokens", "output_tokens", "payload")
+    fields = readonly_fields
     extra = 0
 
 

@@ -215,11 +215,11 @@ class AgentLoop:
                 response = self.provider.complete(state.messages, specs, state.config)
             except LLMError as error:
                 # The provider already retried (RetryingProvider); this is final for the run.
-                message = f"{type(error).__name__}: {error}"
+                reason = f"{type(error).__name__}: {error}"
                 state.tracer.error(
-                    message, error_type=type(error).__name__, latency_ms=self._ms_since(started)
+                    reason, error_type=type(error).__name__, latency_ms=self._ms_since(started)
                 )
-                return _Outcome(Stop.ERROR, error=message)
+                return _Outcome(Stop.ERROR, error=reason)
             latency_ms = self._ms_since(started)
             state.add(response)
 

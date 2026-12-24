@@ -169,7 +169,7 @@ def to_anthropic_messages(messages: list[LLMMessage], *, model: str) -> list[dic
                 if content:
                     out.append({"role": "assistant", "content": content})
             case Role.TOOL:
-                result = {
+                result: dict[str, Any] = {
                     "type": "tool_result",
                     "tool_use_id": message.tool_call_id,
                     "content": message.content,

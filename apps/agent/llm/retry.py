@@ -41,7 +41,7 @@ class RetryPolicy:
             # A little jitter on top, so clients that got the same header don't retry in sync.
             spread = rng.uniform(0, 0.1 * error.retry_after_s) if self.jitter else 0.0
             return error.retry_after_s + spread
-        delay = min(self.base_delay_s * 2 ** (attempt - 1), self.max_delay_s)
+        delay: float = min(self.base_delay_s * 2 ** (attempt - 1), self.max_delay_s)
         if self.jitter:
             # "Full jitter": spreads retries of many clients so they don't hit the API in sync.
             delay = rng.uniform(0, delay)

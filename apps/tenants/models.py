@@ -40,7 +40,7 @@ class Tenant(models.Model):
         return self.name
 
 
-class TenantQuerySet(models.QuerySet):
+class TenantQuerySet[M: models.Model](models.QuerySet[M]):
     def for_tenant(self, tenant: Tenant) -> Self:
         if tenant.pk is None:
             raise ValueError("for_tenant() needs a saved tenant")

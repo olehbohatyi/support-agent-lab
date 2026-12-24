@@ -6,7 +6,7 @@ Every lookup goes through ``for_tenant(request.auth)``: a conversation of anothe
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, cast
 
 from django.conf import settings
 from django.db.models import Prefetch
@@ -25,11 +25,11 @@ from apps.tenants.models import Tenant
 # --- input -------------------------------------------------------------------------------------
 
 
-class StartConversationIn(serializers.Serializer):
+class StartConversationIn(serializers.Serializer[Any]):
     customer_number = serializers.CharField(max_length=20, required=False, allow_null=True)
 
 
-class MessageIn(serializers.Serializer):
+class MessageIn(serializers.Serializer[Any]):
     content = serializers.CharField(max_length=4000, trim_whitespace=True)
 
 
@@ -83,7 +83,7 @@ def _run_out(run: AgentRun) -> dict[str, Any]:
 
 
 def _tenant(request: Request) -> Tenant:
-    return request.auth  # set by TenantTokenAuthentication
+    return cast(Tenant, request.auth)  # set by TenantTokenAuthentication
 
 
 def _get_conversation(request: Request, conversation_id: int) -> Conversation:
@@ -166,8 +166,8 @@ class MessagesView(APIView):
                 _tenant(request),
                 conversation,
                 data.validated_data["content"],
-                request_id=request.request_id,
-                client_request_id=request.client_request_id,
+                request_id=request.request_id,  # type: ignore[attr-defined]  # set by the middleware
+                client_request_id=request.client_request_id,  # type: ignore[attr-defined]
             )
         except (
             service.ConversationNotOpenError,

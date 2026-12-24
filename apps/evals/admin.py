@@ -6,7 +6,7 @@ from apps.evals.models import EvalResult, EvalRun
 
 class EvalResultInline(ViewOnlyMixin, admin.TabularInline):
     model = EvalResult
-    fields = [
+    readonly_fields = (
         "case_id",
         "category",
         "language",
@@ -15,8 +15,8 @@ class EvalResultInline(ViewOnlyMixin, admin.TabularInline):
         "unsafe_actions",
         "stop_reason",
         "conversation",
-    ]
-    readonly_fields = fields
+    )
+    fields = readonly_fields
     extra = 0
     show_change_link = True
 

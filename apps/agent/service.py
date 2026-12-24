@@ -261,7 +261,7 @@ def build_history(tenant: Tenant, conversation: Conversation) -> list[LLMMessage
     Text only: tool calls of earlier runs are not replayed; their outcome is in the answers.
     The Context Builder (apps.agent.context) cuts it to a token window.
     """
-    roles = {Message.Role.CUSTOMER: Role.USER, Message.Role.ASSISTANT: Role.ASSISTANT}
+    roles: dict[str, Role] = {Message.Role.CUSTOMER: Role.USER, Message.Role.ASSISTANT: Role.ASSISTANT}
     messages = Message.objects.for_tenant(tenant).filter(conversation=conversation)
     return [LLMMessage(role=roles[m.role], content=m.content) for m in messages if m.role in roles]
 

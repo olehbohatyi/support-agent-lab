@@ -140,7 +140,7 @@ def _strip_unsupported(node: Any) -> Any:
 def strict_schema(model: type[BaseModel]) -> dict[str, Any]:
     """JSON Schema for strict tool use: every property required, no extra properties,
     no constraint keywords the API would reject (they stay enforced by pydantic)."""
-    schema = _strip_unsupported(model.model_json_schema())
+    schema: dict[str, Any] = _strip_unsupported(model.model_json_schema())
     schema["additionalProperties"] = False
     schema["required"] = sorted(schema.get("properties", {}))
     return schema
