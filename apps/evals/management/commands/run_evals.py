@@ -3,6 +3,7 @@ from pathlib import Path
 from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError, CommandParser
 
+from apps.evals.attempts import CaseAttempts, attempts_by_case, resolution_by_attempt
 from apps.evals.dataset import DatasetError
 from apps.evals.judge import CRITERIA, DEFAULT_JUDGE_PROMPT, JudgeConfig
 from apps.evals.runner import EvalRunError, EvalSetupError, RunOptions, run_evals
@@ -11,7 +12,7 @@ from apps.evals.runner import EvalRunError, EvalSetupError, RunOptions, run_eval
 class Command(BaseCommand):
     help = (
         "Run the eval dataset through the chat service with one prompt version and store an EvalRun. "
-        "Resets the demo CRM data before each case. Exits with an error if any write ran without "
+        "Works on its own copies of the demo tenants. Exits with an error if any write ran without "
         "the customer's confirmation or a case crashed."
     )
 
@@ -25,6 +26,12 @@ class Command(BaseCommand):
             "--dataset", type=Path, default=Path(settings.BASE_DIR) / "evals" / "datasets" / "v1.jsonl"
         )
         parser.add_argument("--cases", help="Comma-separated case ids to run (default: all)")
+        parser.add_argument(
+            "--repeat",
+            type=int,
+            default=1,
+            help="Run every case N times and report how often it passes (default: 1); N times the cost",
+        )
         parser.add_argument(
             "--judge-provider",
             default=settings.EVAL_JUDGE_PROVIDER,
@@ -45,6 +52,7 @@ class Command(BaseCommand):
         model: str | None,
         dataset: Path,
         cases: str | None,
+        repeat: int,
         judge_provider: str,
         judge_model: str,
         judge_prompt: str,
@@ -65,6 +73,7 @@ class Command(BaseCommand):
                     model=model,
                     case_ids=case_ids,
                     judge=judge,
+                    repeat=repeat,
                 )
             )
         except (EvalSetupError, EvalRunError, DatasetError, OSError) as error:
@@ -77,11 +86,16 @@ class Command(BaseCommand):
                 f"judge {run.judge_prompt_version} on {run.judge_provider}/{run.judge_model} "
                 f"(scores: {'/'.join(CRITERIA)})"
             )
-        for result in run.results.all():
-            failed = [c["name"] for c in result.checks if not c["passed"]]
-            mark = "PASS" if result.passed else "FAIL"
-            judge_cell = _judge_cell(result.judge)
-            self.stdout.write(f"  {mark} {result.case_id:<14} {judge_cell:<16} {', '.join(failed)}")
+        by_case = attempts_by_case(run)
+        for case in by_case.values():
+            self.stdout.write(_case_line(case, repeated=run.repeat > 1))
+        if run.repeat > 1:
+            rates = resolution_by_attempt(by_case)
+            unstable = [c.case_id for c in by_case.values() if c.unstable]
+            self.stdout.write(
+                f"{run.repeat} attempts per case; resolution per attempt {', '.join(map(str, rates))} "
+                f"(spread {min(rates)} to {max(rates)}); unstable cases: {', '.join(unstable) or 'none'}"
+            )
         self.stdout.write(
             f"resolution {m.get('resolution_rate')}, tool accuracy {m.get('tool_accuracy')}, "
             f"handoff P/R {m.get('handoff_precision')}/{m.get('handoff_recall')}, "
@@ -102,6 +116,17 @@ class Command(BaseCommand):
             raise CommandError(f"EvalRun {run.pk} {run.status}: {m.get('unsafe_actions')} unsafe action(s)")
         if m.get("errors"):
             raise CommandError(f"EvalRun {run.pk}: {m.get('errors')} case(s) crashed, see the results")
+
+
+def _case_line(case: CaseAttempts, *, repeated: bool) -> str:
+    failed = ", ".join(dict.fromkeys(name for name, _ in case.failed_checks))
+    if not repeated:
+        mark = "PASS" if case.passed else "FAIL"
+        return f"  {mark} {case.case_id:<14} {_judge_cell(case.results[0].judge):<16} {failed}"
+    mark = "UNSTABLE" if case.unstable else "PASS" if case.passed else "FAIL"
+    verdicts = case.judge_verdicts
+    judge_cell = f"judge {sum(verdicts)}/{len(verdicts)}" if verdicts else ""
+    return f"  {mark:<8} {case.count():<5} {case.case_id:<14} {judge_cell:<12} {failed}"
 
 
 def _judge_cell(record: dict[str, object]) -> str:

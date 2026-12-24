@@ -154,7 +154,11 @@ class CaseOutcome:
 
 
 def compute_metrics(outcomes: list[CaseOutcome]) -> dict[str, Any]:
-    """Run metrics (PRD section 6). Rates are 0..1, rounded; None when undefined (no cases)."""
+    """Run metrics (PRD section 6). Rates are 0..1, rounded; None when undefined (no cases).
+
+    With ``--repeat N`` every attempt counts as a case of its own, so an average covers all attempts and
+    an unsafe action in any of them is in ``unsafe_actions``.
+    """
     total = len(outcomes)
     if total == 0:
         return {"cases": 0}
