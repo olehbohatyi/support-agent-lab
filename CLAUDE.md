@@ -27,7 +27,7 @@ Explain non-obvious Python/Django parts in code comments sparingly, in English.
 Oleh reviews every diff.
 
 ## Architecture rules
-- Python 3.14 (latest stable), type hints everywhere, pydantic v2 for DTOs and tool schemas.
+- Python 3.15 (latest stable), type hints everywhere, pydantic v2 for DTOs and tool schemas.
 - Always use the latest stable versions of libraries, frameworks and images; check before adding.
 - Views are thin; logic lives in services (apps/agent/*). Agent runtime has no HTTP dependency.
 - Hand-written agent loop. No LangChain, LlamaIndex or agent frameworks.

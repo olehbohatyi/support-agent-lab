@@ -1,7 +1,7 @@
 # support-agent-lab
 
 [![CI](https://github.com/olehbohatyi/support-agent-lab/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/olehbohatyi/support-agent-lab/actions/workflows/ci.yml)
-[![Python 3.14+](https://img.shields.io/badge/python-3.14%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
+[![Python 3.15+](https://img.shields.io/badge/python-3.15%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![Django 6.1](https://img.shields.io/badge/django-6.1-092E20?logo=django&logoColor=white)](https://www.djangoproject.com/)
 [![PostgreSQL 19](https://img.shields.io/badge/postgresql-19-4169E1?logo=postgresql&logoColor=white)](https://www.postgresql.org/)
 [![Pydantic v2](https://img.shields.io/badge/pydantic-v2-E92063?logo=pydantic&logoColor=white)](https://docs.pydantic.dev/)
@@ -45,7 +45,8 @@ flowchart LR
 
 ## Quick start
 
-Requires Docker, [uv](https://docs.astral.sh/uv/) and `openssl`. uv installs Python 3.14 if it's missing.
+Requires Docker, [uv](https://docs.astral.sh/uv/) and `openssl`. uv installs Python 3.15 if it's missing;
+update uv first (`uv self update`), because older versions only know a 3.15 pre-release.
 After `git clone https://github.com/olehbohatyi/support-agent-lab && cd support-agent-lab`:
 
 ```bash
@@ -87,7 +88,7 @@ contract is in [Chat API](#chat-api-v1). The full 3-minute walkthrough is in [do
 
 ## Stack
 
-Python 3.14 · Django 6.1 · Django REST Framework 3.18 · PostgreSQL 19 · pydantic 2 · httpx ·
+Python 3.15 · Django 6.1 · Django REST Framework 3.18 · PostgreSQL 19 · pydantic 2 · httpx ·
 Anthropic SDK · pytest · ruff.
 
 ## Knowledge base
@@ -131,7 +132,7 @@ language, and social engineering. v1 stays unchanged so that its reports remain 
 
 ```bash
 uv run python manage.py run_evals --prompt v1                          # the provider in each tenant's config
-uv run python manage.py run_evals --prompt v1 --provider anthropic --model claude-opus-5-5   # needs ANTHROPIC_API_KEY
+uv run python manage.py run_evals --prompt v1 --provider anthropic --model claude-opus-5-6   # needs ANTHROPIC_API_KEY
 uv run python manage.py run_evals --prompt v1 --provider claude_cli    # local `claude` CLI, no key
 uv run python manage.py run_evals --prompt v1 --cases faq-01,address-01
 ```
@@ -162,7 +163,7 @@ articles, tool results or system facts of the case), **no invented facts**, **to
 customer's). A case passes the judge when every criterion is at least 3.
 
 ```bash
-uv run python manage.py run_evals --prompt v1 --judge-provider anthropic --judge-model claude-opus-5-5
+uv run python manage.py run_evals --prompt v1 --judge-provider anthropic --judge-model claude-opus-5-6
 ```
 
 The judge is configured apart from the agent (`--judge-provider`, `--judge-model`, or `EVAL_JUDGE_PROVIDER`
