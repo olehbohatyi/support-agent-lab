@@ -44,7 +44,7 @@ why it works that way. Times are cumulative. Everything uses the synthetic demo 
    Musterstadt (demo). If you forget, part 2 runs on the fake provider and only echoes.
 5. Open three things side by side: the admin (`/admin/`), a terminal for `curl`, and the report.
 6. In the terminal, define the helpers below. `chat` sends one customer message to the current
-   conversation and prints the reply, the stop reason and the status.
+   conversation and prints the reply, the stop reason, the status and the KB articles the model was given.
 
    ```bash
    uv run python manage.py runserver &
@@ -60,7 +60,7 @@ why it works that way. Times are cumulative. Everything uses the synthetic demo 
      python3 -c 'import json, sys; print(json.dumps({"content": sys.argv[1]}))' "$1" \
        | curl -s -X POST $API/$CID/messages -H "Authorization: Bearer $TOKEN" \
            -H "Content-Type: application/json" -d @- \
-       | python3 -c 'import json, sys; r = json.load(sys.stdin); print(r.get("reply")); print("->", r.get("stop_reason"), "/", r.get("status"))'
+       | python3 -c 'import json, sys; r = json.load(sys.stdin); print(r.get("reply")); print("->", r.get("stop_reason"), "/", r.get("status")); print("KB:", [a["source_path"] for a in r.get("kb_articles", [])])'
    }
    trace() {
      curl -s $API/$CID -H "Authorization: Bearer $TOKEN" | python3 -c '
@@ -101,7 +101,8 @@ chat "Wie alt darf ein Zählerstand höchstens sein?"
 ```
 
 Expect: about 60 days, from the article "Zählerstand mitteilen". Why: The answer comes from the
-tenant's KB. Search is Postgres full-text search, and the trace records which article was shown.
+tenant's KB. Search is Postgres full-text search. The `KB:` line lists the articles the model was
+given, `zaehlerstand.de.md` among them. They are search results, not citations.
 
 ```bash
 chat "Mein Zähler zeigt heute 4711 kWh."
@@ -159,7 +160,7 @@ in the admin. Point at:
 
 - the steps: `llm_call`, `tool_call`, `tool_result`, each with `latency_ms`;
 - the run: `stop_reason`, `llm_calls`, input and output tokens, `cost_usd`;
-- in the admin's agent run, `context.kb_docs[].source_path`: the KB file the answer was based on.
+- `kb_articles` in the API, or `context.kb_docs` with ranks in the admin: the KB files the model was given.
 
 Why: Every run is a list of steps in Postgres. When a customer complains, I can see what the
 model saw, which tool it called with which arguments, and why it stopped.
