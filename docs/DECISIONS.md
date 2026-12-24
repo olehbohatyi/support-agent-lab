@@ -422,3 +422,19 @@ Anthropic specifics (per the current Claude API guidance):
 **Consequences.**
 - A third language needs its own word list and texts; until then such a customer gets the profile's language.
 - The knowledge-base search uses the profile language only as a preference (ADR-009, B-21).
+
+## ADR-019: CI repeats the local checks and never calls a model (B-27)
+
+**Context.** Until now the checks ran only on the author's machine, against a database with months of local state and a filled `.env`. A forgotten file or setting would show up only in someone else's clone.
+
+**Decision.** One GitHub Actions workflow on every pull request and on `main`, with two parallel jobs:
+- **lint:** ruff check and format.
+- **test:** the migration check and pytest on Postgres 19, then the README quick start on an empty database: `migrate`, `seed_demo`, dataset validation and 30 eval cases on the fake model.
+- `uv sync --locked` fails when `uv.lock` does not match `pyproject.toml`, instead of quietly resolving other versions.
+- Actions are pinned by commit SHA, the job token can only read, and there are no secrets, so a pull request from a fork can run it safely.
+
+**Alternatives.**
+- Real-model evals in CI: they cost money, need a key and give slightly different results each time, so a red build would not mean broken code. They stay a manual step with a committed report.
+- A coverage threshold: the PRD asks for complete scenarios, not a percentage.
+
+**Consequences.** The fake-model run proves that the pipeline works, not that the agent answers well: most behaviour checks fail there by design, and the command fails only on a crash or an unsafe action.
