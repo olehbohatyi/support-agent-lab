@@ -220,9 +220,10 @@ spreads overlap, the report says that the difference may be chance.
 
 Two prompt versions are seeded per tenant. **v1** is deliberately naive: three sentences, no rules for
 hand-off or confirmation. **v2** adds explicit rules: answer only from tool results and articles, which
-tool to call for which request with examples, what to ask when data is missing, and when to hand off. v1
-stays the active config; evals pick a version with `--prompt`. The code-level safety rules and the confirm
-gate apply to both, so v1 is naive only in what the model is told, not in what the system allows.
+tool to call for which request with examples, what to ask when data is missing, and when to hand off. v2 is
+the active config (ADR-021); evals pick a version with `--prompt`. The code-level safety rules and the confirm
+gate apply to both, so v1 is naive only in what the model is told, not in what the system allows. In a database
+seeded earlier v1 stays active: switch in the admin, first `is_active` off on v1, then on for v2.
 
 Reports from real-model runs are saved in `evals/reports/` as `<date>-<model>-<a>-vs-<b>.md`. On the
 FakeProvider, v1 and v2 give identical results (the echo model ignores the prompt), so a fake comparison
@@ -368,7 +369,8 @@ curl -s localhost:8000/api/v1/conversations/1 -H "Authorization: Bearer $TOKEN"
 - **No proof that prompt v2 is better, only a hint.** On Claude Opus 5.6, with 3 attempts per case, both
   prompts pass every attempt on [dataset v1](evals/reports/2026-12-24-claude-opus-5-6-cli-v1-vs-v2.md) and on
   the [harder cases](evals/reports/2026-12-24-claude-opus-5-6-cli-hard-cases.md). The judge scores v2 slightly
-  higher on dataset v1, and more than half of that gap comes from two cases. v1 stays active.
+  higher on dataset v1, and more than half of that gap comes from two cases. v2 is active because it is no
+  worse on any check and spells out its rules, not because it is proven better (ADR-021).
 - **Not a product.** It is my own take on the problem.
 - **Synchronous and simple on purpose:** no streaming, no async views, no task queue, no vector database,
   no agent framework. Each is a deliberate cut, explained in `docs/DECISIONS.md` (ADR-005, ADR-009, ADR-016).

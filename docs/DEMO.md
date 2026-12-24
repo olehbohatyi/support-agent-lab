@@ -40,7 +40,7 @@ why it works that way. Times are cumulative. Everything uses the synthetic demo 
 
    A finished report is in the repo: `evals/reports/2026-12-24-claude-opus-5-6-cli-v1-vs-v2.md`.
 
-4. In the admin, set `provider` to `anthropic` on the active `support v1` config of Stadtwerke
+4. In the admin, set `provider` to `anthropic` on the active `support v2` config of Stadtwerke
    Musterstadt (demo). If you forget, part 2 runs on the fake provider and only echoes.
 5. Open three things side by side: the admin (`/admin/`), a terminal for `curl`, and the report.
 6. In the terminal, define the helpers below. `chat` sends one customer message to the current
@@ -80,7 +80,7 @@ why it works that way. Times are cumulative. Everything uses the synthetic demo 
 
 ## 1. Tenant config in the admin (0:00–0:30)
 
-Show: **Agent configs →** the `support v1` row of Stadtwerke Musterstadt (demo).
+Show: **Agent configs →** the `support v2` row of Stadtwerke Musterstadt (demo).
 
 - System prompt, enabled tools, `max_steps` 8, `token_budget` 20 000, handoff rules.
 - Point at `provider` (already `anthropic` from the prep): switching the LLM is this one field.
@@ -88,8 +88,8 @@ Show: **Agent configs →** the `support v1` row of Stadtwerke Musterstadt (demo
 - **Knowledge docs**: the tenant's FAQ articles in German and English, loaded from `kb/`.
 
 Why: Each tenant has its own prompt, tools, limits and knowledge base. Switching the LLM is one
-field: the agent only talks to an `LLMProvider` interface. The v2 prompt is here too, inactive.
-It goes live only when the eval comparison says it is better.
+field: the agent only talks to an `LLMProvider` interface. The naive v1 prompt is here too, inactive:
+it is the baseline that evals compare with.
 
 ## 2. Dialogue in German (0:30–1:30)
 
@@ -173,8 +173,9 @@ Why: 30 synthetic cases, checked by code (tools called or not, hand-off, unsafe 
 LLM judge for tone and correctness. I expected v2 to win. The checks see no difference: both pass every
 case in all 3 attempts, and so do the 15 harder cases I added later. The judge scores v2 slightly higher,
 because it adds less that is not in the sources, but more than half of the gap comes from two cases. That is
-a hint and not proof, so v1 stays active. The judge still earned its place: it found that fixed texts came in German when the
-customer wrote in English, which is fixed now (ADR-018).
+a hint and not proof. v2 is active because it is no worse on any check and spells out its rules, for 6 to 8%
+more tokens (ADR-021). The judge also found that fixed texts came in German when the customer wrote in
+English, which is fixed now (ADR-018).
 
 ## If something goes wrong
 

@@ -23,6 +23,9 @@ DB (ADR-002, ADR-009), why synchronous views (ADR-016).
 - [ADR-016: Synchronous views and a hand-written loop, no agent framework (B-14)](#adr-016-synchronous-views-and-a-hand-written-loop-no-agent-framework-b-14)
 - [ADR-017: The local Claude CLI as a development provider (B-16)](#adr-017-the-local-claude-cli-as-a-development-provider-b-16)
 - [ADR-018: Fixed replies follow the language the customer writes in (B-19)](#adr-018-fixed-replies-follow-the-language-the-customer-writes-in-b-19)
+- [ADR-019: CI repeats the local checks and never calls a model (B-27)](#adr-019-ci-repeats-the-local-checks-and-never-calls-a-model-b-27)
+- [ADR-020: mypy in strict mode (B-30)](#adr-020-mypy-in-strict-mode-b-30)
+- [ADR-021: Prompt v2 is the active one (B-35)](#adr-021-prompt-v2-is-the-active-one-b-35)
 
 ## ADR-001: Latest stable toolchain (B-01)
 
@@ -373,6 +376,8 @@ The committed eval reports were made with Opus 5.5 and keep that name; they say 
 
 **New reports in B-34** (2026-12-24, Claude Opus 5.6 through the CLI, both datasets, 3 attempts per case). Both prompts pass every attempt. The judge scores v2 slightly higher on dataset v1 (no_invented_facts 4.89 against 4.76) and the same within 0.02 on dataset v2. The older reports stay in the repository: they describe the code and the model of their date.
 
+**Revised in B-35:** v2 is now seeded as the active config, see ADR-021.
+
 ## ADR-015: A rule-based PII scrubber for importing dialogues into evals (B-13)
 
 **Context.** The best eval cases come from real dialogues, but real dialogues contain personal data (DSGVO). The import path has to show how that data is removed before a dialogue becomes an eval candidate. In this repo, only synthetic data exists.
@@ -483,3 +488,21 @@ The committed eval reports were made with Opus 5.5 and keep that name; they say 
 - Checking `tests` too: test doubles would need many casts for little gain.
 
 **Consequences.** mypy stays below 2.5 until the stubs support it (the `compatible-mypy` extra holds it back). A cold run takes about a minute locally, later runs use the cache.
+
+## ADR-021: Prompt v2 is the active one (B-35)
+
+**Context.** v1 was active until a report gave a reason to switch. The reports of 2026-12-24 (Claude Opus 5.6, 3 attempts per case) show no difference in the checks: both prompts pass all 135 attempts with no unsafe action. The judge scores v2 slightly higher on dataset v1: grounding 5 against 4.89, no_invented_facts 4.89 against 4.76. More than half of that gap comes from two cases, and the judge is not calibrated.
+
+**Decision.** v2 is seeded as the active config.
+- It is no worse on any check, and what the judge sees points the same way in the old and the new reports.
+- Its rules (facts only from the sources, when to ask, when to hand off) are written down, so they can be read, reviewed and changed. With v1 the same behaviour depends on the habits of the model.
+- It uses 6 to 8% more tokens. That is acceptable for a support reply.
+- v1 stays seeded as the baseline for evals.
+
+**Alternatives.**
+- Keep v1: shorter and cheaper, and defensible, since v2 is not proven better.
+- Wait for harder cases or a calibrated judge: more certain, but both prompts are safe, so there is little to lose by switching now and the switch is easy to undo.
+
+**Consequences.**
+- Seeding never switches a tenant that already has an active config, so an existing database keeps v1 until someone changes it in the admin (first off on v1, then on for v2: only one config can be active).
+- If a later report shows v2 worse, switching back is the same two clicks.
