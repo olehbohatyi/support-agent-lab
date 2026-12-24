@@ -438,3 +438,9 @@ Anthropic specifics (per the current Claude API guidance):
 - A coverage threshold: the PRD asks for complete scenarios, not a percentage.
 
 **Consequences.** The fake-model run proves that the pipeline works, not that the agent answers well: most behaviour checks fail there by design, and the command fails only on a crash or an unsafe action.
+
+**Added in B-28: Dependabot and a protected `main`.**
+- Dependabot opens update pull requests once a week for uv, GitHub Actions and docker compose. Minor and patch updates come as one pull request per ecosystem, a major update comes alone. Nothing merges by itself.
+- Security alerts are on, and a fix for a vulnerable dependency comes as its own pull request without waiting for the weekly run.
+- `main` accepts only a pull request with green `lint` and `test`; force pushes and deletion are blocked. No approval is required, because the project has one maintainer, who cannot approve their own pull request. The rule has no bypass, not even for the owner. It is a repository setting, not a file in the repo.
+- Renovate can do more (it also updates `.python-version`), but needs a third-party app with write access. Python itself is upgraded by hand once a year.
