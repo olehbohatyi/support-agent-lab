@@ -1,4 +1,4 @@
-"""B-03: LLM gateway. Everything runs on FakeProvider or a stub SDK client — no network."""
+"""LLM gateway. Everything runs on FakeProvider or a stub SDK client — no network."""
 
 from __future__ import annotations
 

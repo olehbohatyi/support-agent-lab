@@ -1,4 +1,4 @@
-"""PII scrubber for turning exported dialogues into eval candidates (PRD section 6, B-13).
+"""PII scrubber for turning exported dialogues into eval candidates (ADR-015).
 
 Rule-based on purpose: every replacement can be explained and tested, nothing leaves the
 machine, and a missed pattern is a bug with a test, not a model's judgement call. It replaces:

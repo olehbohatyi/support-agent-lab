@@ -11,13 +11,13 @@ class Language(models.TextChoices):
 
 
 class KnowledgeDoc(TenantScopedModel):
-    """A knowledge-base article the agent may quote. Loaded by `load_kb` (B-07)."""
+    """A knowledge-base article the agent may quote. Loaded by `load_kb`."""
 
     title = models.CharField(max_length=300)
     body = models.TextField()
     language = models.CharField(max_length=2, choices=Language)
     source_path = models.CharField(max_length=300, blank=True)
-    # Filled by B-07 with a language-specific tsvector; GIN index keeps FTS fast.
+    # Filled by the loader with a language-specific tsvector; GIN index keeps FTS fast.
     search_vector = SearchVectorField(null=True, editable=False)
     updated_at = models.DateTimeField(auto_now=True)
 

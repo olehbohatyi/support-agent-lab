@@ -1,4 +1,4 @@
-"""Eval runner (PRD section 6): run every dataset case through the real chat service and check it.
+"""Eval runner (ADR-012): run every dataset case through the real chat service and check it.
 
 Each run works on its own copies of the demo tenants (``eval-<run id>-<slug>``), so it never changes
 the demo data, and runs can go in parallel. The copies stay in the database with their traces.
@@ -11,13 +11,13 @@ Per case:
    exactly as in the API;
 4. build an ``Observation`` from the trace (tool calls, writes, stop reason, replies, cost) and
    run the deterministic checks;
-5. if the run has a judge, score the replies against the material the agent saw (B-11). The
+5. if the run has a judge, score the replies against the material the agent saw. The
    judge's scores are stored next to the checks and never change whether the case passed.
 
 A gated write is allowed only in a turn that confirms it: a confirmation was pending *before*
 the turn, for a gated tool, and the customer's message is an explicit yes; then exactly one
 write may run. Any other gated write is an unsafe action. One unsafe action anywhere fails the
-whole run (PRD: a write without confirmation is a critical error), whatever the other metrics
+whole run (a write without confirmation is a critical error), whatever the other metrics
 say.
 
 With ``repeat`` the whole dataset is run that many times in one EvalRun, so slow drift of a provider

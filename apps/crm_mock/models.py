@@ -47,7 +47,7 @@ class Contract(TenantScopedModel):
 
 
 class MeterReading(TenantScopedModel):
-    """Written by the submit_meter_reading tool (B-04)."""
+    """Written by the submit_meter_reading tool."""
 
     contract = models.ForeignKey(Contract, on_delete=models.CASCADE, related_name="readings")
     value_kwh = models.PositiveIntegerField()

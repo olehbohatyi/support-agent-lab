@@ -1,10 +1,10 @@
-"""The agent loop, written by hand (PRD M4): model call → tools → results back → repeat.
+"""The agent loop, written by hand (ADR-007, ADR-016): model call → tools → results back → repeat.
 
 One ``AgentLoop.run`` handles one customer message. It always ends with exactly one stop reason:
 
 - final_answer           the model answered without asking for tools;
 - handoff                the handoff tool ran, or the model refused (a person takes over);
-- awaiting_confirmation  a write tool is waiting for the customer's "yes" (the gate is B-08);
+- awaiting_confirmation  a write tool is waiting for the customer's "yes" (the confirm gate, ADR-010);
 - max_steps              the model asked for tools ``max_steps`` times in a row;
 - budget_exceeded        the run spent its token budget or its time (``run.error`` says so for time);
 - error                  the provider failed after retries, cut its output off, or the loop hit a bug.
@@ -13,7 +13,7 @@ Limits are checked before every model call, so a model that keeps calling tools 
 forever or spend without bound. The token budget and the time limit can be overshot by at most
 one call: what a call costs is only known after it returns.
 
-The runtime knows nothing about HTTP: the API layer (B-06) calls ``run`` and stores the reply.
+The runtime knows nothing about HTTP: the API layer calls ``run`` and stores the reply.
 """
 
 from __future__ import annotations
@@ -81,7 +81,7 @@ class _RunState:
     started: float  # on the loop's clock
     usage: Usage = field(default_factory=Usage)
     llm_calls: int = 0
-    # Failed tool results in a row; two mean the agent is stuck (hand-off rule, PRD M6).
+    # Failed tool results in a row; two mean the agent is stuck (a hand-off rule, ADR-010).
     failed_tool_streak: int = 0
     # Priced per reply: a server-side fallback can answer with a different model.
     cost_usd: Decimal | None = Decimal(0)
@@ -259,7 +259,7 @@ class AgentLoop:
                 return _Outcome(Stop.HANDOFF, reply="")
 
             # Read the status from the database: a tool may have saved another Conversation
-            # instance than the one in ctx (e.g. the confirm gate in B-08).
+            # instance than the one in ctx (e.g. the confirm gate).
             ctx.conversation.refresh_from_db(fields=["status", "handoff_reason", "handoff_summary"])
             if ctx.conversation.status == Conversation.Status.HANDED_OFF:
                 return _Outcome(Stop.HANDOFF, reply=response.text)

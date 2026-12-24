@@ -1,4 +1,4 @@
-"""One real model call by hand (B-03 acceptance). Costs a fraction of a cent on a real provider."""
+"""One real model call by hand, to check the provider setup. Costs a fraction of a cent on a real provider."""
 
 from django.core.management.base import BaseCommand, CommandError, CommandParser
 

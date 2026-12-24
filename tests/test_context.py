@@ -1,4 +1,4 @@
-"""B-07: Context Builder — system prompt, KB fragments, history window, tenant isolation."""
+"""Context Builder — system prompt, KB fragments, history window, tenant isolation."""
 
 from __future__ import annotations
 

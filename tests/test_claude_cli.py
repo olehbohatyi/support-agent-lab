@@ -1,4 +1,4 @@
-"""B-16: the local Claude CLI provider. The subprocess is always stubbed: no CLI, no network."""
+"""The local Claude CLI provider. The subprocess is always stubbed: no CLI, no network."""
 
 from __future__ import annotations
 

@@ -1,4 +1,4 @@
-"""The five mock-CRM tools of a utility provider's support agent (PRD M3)."""
+"""The five mock-CRM tools of a utility provider's support agent (ADR-006)."""
 
 from __future__ import annotations
 

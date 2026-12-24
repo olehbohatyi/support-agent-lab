@@ -1,4 +1,4 @@
-"""Run trace: every model reply and tool result is written as an AgentStep, in order (PRD M4, M8).
+"""Run trace: every model reply and tool result is written as an AgentStep, in order (ADR-007).
 
 The trace serves two readers:
 - a person debugging a run (admin, SQL): what the model saw, said and called, how long it took;

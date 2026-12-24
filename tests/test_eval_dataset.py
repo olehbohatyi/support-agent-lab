@@ -1,4 +1,4 @@
-"""B-09: eval dataset v1 — schema, category counts, and references to the seeded demo data."""
+"""Eval dataset v1 — schema, category counts, and references to the seeded demo data."""
 
 from __future__ import annotations
 

@@ -1,4 +1,4 @@
-"""Chat API v1 (PRD M7). Thin views: validate input, call apps.agent.service, shape the output.
+"""Chat API v1 (ADR-008). Thin views: validate input, call apps.agent.service, shape the output.
 
 Every lookup goes through ``for_tenant(request.auth)``: a conversation of another tenant is a
 404, exactly like one that does not exist.

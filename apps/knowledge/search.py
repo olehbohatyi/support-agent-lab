@@ -1,4 +1,4 @@
-"""Knowledge-base search on Postgres full-text search (PRD M5). No vector DB in P0.
+"""Knowledge-base search on Postgres full-text search, no vector database (ADR-009).
 
 A customer question is natural language ("Wie kann ich meinen Zählerstand mitteilen?"), and
 ``plainto_tsquery`` ANDs every word: one word missing from the article and nothing matches.

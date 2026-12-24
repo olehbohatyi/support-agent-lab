@@ -1,4 +1,4 @@
-"""Turn an export of support dialogues into eval candidates (PRD section 6, B-13).
+"""Turn an export of support dialogues into eval candidates (ADR-015).
 
 Input: JSONL, one dialogue per line: {"id", "language"?, "messages": [{"role", "text"}]}.
 Output: JSONL candidates in the dataset format, with the customer messages scrubbed of PII and

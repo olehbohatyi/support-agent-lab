@@ -1,4 +1,4 @@
-"""B-06: chat API, tenant tokens, trace endpoint."""
+"""Chat API, tenant tokens, trace endpoint."""
 
 from __future__ import annotations
 
@@ -399,7 +399,7 @@ def test_messages_are_rate_limited_per_tenant(api: Api, settings: object) -> Non
     assert _say(api.beta, beta_conversation, "Hallo").status_code == 201  # other tenant unaffected
 
 
-# --- context builder (B-07) --------------------------------------------------------------------
+# --- context builder ---------------------------------------------------------------------------
 
 
 def test_the_model_gets_kb_articles_and_the_run_records_them(

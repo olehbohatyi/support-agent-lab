@@ -1,4 +1,4 @@
-"""B-11: the LLM judge — rubric, verdict parsing, the judge input, and storage on EvalResult."""
+"""The LLM judge — rubric, verdict parsing, the judge input, and storage on EvalResult."""
 
 from __future__ import annotations
 

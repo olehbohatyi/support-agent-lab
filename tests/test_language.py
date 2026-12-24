@@ -1,4 +1,4 @@
-"""B-19: the fixed replies follow the language the customer writes in, not only the profile."""
+"""The fixed replies follow the language the customer writes in, not only the profile."""
 
 from __future__ import annotations
 

@@ -1,4 +1,4 @@
-"""Tenant isolation (B-02 acceptance): tenant B never sees tenant A's data."""
+"""Tenant isolation (ADR-004): tenant B never sees tenant A's data."""
 
 import re
 from collections.abc import Callable
