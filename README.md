@@ -138,10 +138,12 @@ uv run python manage.py run_evals --prompt v1 --cases faq-01,address-01
 ```
 
 Each case gets a new conversation and its customer messages go through the real chat service with the
-chosen prompt version, so the confirm gate and hand-off rules apply. **The demo CRM data is reset before
-every case** (addresses, invoices; meter readings are deleted), so runs are repeatable; don't run evals on
-a database you care about. The result is an `EvalRun` (git sha, dataset hash, prompt version, provider,
-model, metrics) with one `EvalResult` per case, linked to the conversation and its trace (Django admin).
+chosen prompt version, so the confirm gate and hand-off rules apply.
+Each run works on its own copies of the demo tenants (`eval-<run id>-<tenant>`), so your demo data stays as
+it is and several runs can go at the same time. The copies stay in the database with their traces.
+
+The result is an `EvalRun` (git sha, dataset hash, prompt version, provider, model, metrics) with one
+`EvalResult` per case, linked to the conversation and its trace (Django admin).
 
 Checks per case: required tools with the expected arguments (a subset), forbidden tools not called,
 hand-off exactly where expected, an accepted stop reason, the number of confirmed writes, reply words,
