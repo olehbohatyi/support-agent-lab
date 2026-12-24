@@ -86,7 +86,7 @@ class RunOptions:
 
 
 @dataclass(frozen=True)
-class _Judge:
+class JudgeSetup:
     config: JudgeConfig
     provider: LLMProvider
 
@@ -101,7 +101,7 @@ def run_evals(options: RunOptions) -> EvalRun:
             raise EvalSetupError(f"unknown case ids: {', '.join(sorted(unknown))}")
         cases = [c for c in cases if c.id in options.case_ids]
 
-    judge_setup = _judge(options.judge)
+    judge_setup = resolve_judge(options.judge) if options.judge else None
     sha, dirty = _git_state()
     # Atomic: a setup error leaves neither the run nor half of its tenants behind.
     with transaction.atomic():
@@ -189,9 +189,8 @@ def _find_config(tenant: Tenant, version: str) -> AgentConfig | None:
     return configs.filter(name=service.AGENT_NAME, prompt_version=version).first()
 
 
-def _judge(config: JudgeConfig | None) -> _Judge | None:
-    if config is None:
-        return None
+def resolve_judge(config: JudgeConfig) -> JudgeSetup:
+    """The judge's provider, and its config with the model name written out."""
     if config.prompt_version not in JUDGE_PROMPTS:
         raise EvalSetupError(f"unknown judge prompt version {config.prompt_version!r}")
     if config.provider not in AgentConfig.Provider.values:
@@ -201,7 +200,7 @@ def _judge(config: JudgeConfig | None) -> _Judge | None:
         model=config.model or DEFAULT_MODELS[config.provider],
         prompt_version=config.prompt_version,
     )
-    return _Judge(resolved, provider_by_name(resolved.provider))
+    return JudgeSetup(resolved, provider_by_name(resolved.provider))
 
 
 def _check_customers(cases: list[EvalCase], configs: dict[str, AgentConfig]) -> None:
@@ -225,7 +224,7 @@ def _reset_crm(tenant: Tenant, demo_slug: str) -> None:
 
 
 def _run_case(
-    run: EvalRun, case: EvalCase, attempt: int, config: AgentConfig, judge_setup: _Judge | None
+    run: EvalRun, case: EvalCase, attempt: int, config: AgentConfig, judge_setup: JudgeSetup | None
 ) -> CaseOutcome:
     tenant = config.tenant
     _reset_crm(tenant, case.tenant)
@@ -296,7 +295,7 @@ def _run_case(
 
 
 def _judge_case(
-    judge_setup: _Judge, case: EvalCase, conversation: Conversation, observed: Observation
+    judge_setup: JudgeSetup, case: EvalCase, conversation: Conversation, observed: Observation
 ) -> dict[str, Any]:
     """Score the case's replies. A judge failure is recorded on the case; the run goes on."""
     config = judge_setup.config
