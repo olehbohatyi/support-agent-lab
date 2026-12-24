@@ -5,6 +5,7 @@ from django.urls import path
 from django.views.decorators.http import require_GET
 
 from apps.conversations.api import ConversationDetailView, ConversationsView, MessagesView
+from apps.conversations.chat_page import chat_page
 
 
 @require_GET
@@ -25,6 +26,7 @@ def health(request: HttpRequest) -> JsonResponse:
 urlpatterns = [
     path("admin/", admin.site.urls),
     path("health/", health, name="health"),
+    path("chat/", chat_page, name="chat-page"),
     path("api/v1/conversations", ConversationsView.as_view(), name="conversations"),
     path("api/v1/conversations/<int:conversation_id>", ConversationDetailView.as_view(), name="conversation"),
     path(

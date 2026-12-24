@@ -1,0 +1,271 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chat with the agent - support-agent-lab</title>
+<style nonce="{{ csp_nonce }}">
+  :root {
+    color-scheme: light dark;
+    --bg: light-dark(#f4f5f7, #16181c);
+    --panel: light-dark(#ffffff, #1f2227);
+    --line: light-dark(#d9dce1, #363a42);
+    --text: light-dark(#1c1f24, #e6e8eb);
+    --muted: light-dark(#5c6470, #a0a7b2);
+    --accent: light-dark(#0b5cad, #7db7f5);
+    --on-accent: light-dark(#ffffff, #10151b);
+    --customer: light-dark(#dcebfa, #203a55);
+    --bad: light-dark(#a61b1b, #ff9c9c);
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; height: 100vh; display: flex; flex-direction: column; background: var(--bg);
+         color: var(--text); font: 15px/1.45 system-ui, sans-serif; }
+  h1, h2 { font-size: 15px; margin: 0; }
+  button, input, select, textarea { font: inherit; color: inherit; }
+  input, select, textarea { background: var(--bg); border: 1px solid var(--line); border-radius: 6px;
+                            padding: 6px 8px; }
+  button { background: var(--accent); color: var(--on-accent); border: 0; border-radius: 6px;
+           padding: 7px 14px; cursor: pointer; }
+  button:disabled { opacity: .5; cursor: default; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  header { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: end; padding: 12px 16px;
+           background: var(--panel); border-bottom: 1px solid var(--line); }
+  header h1 { align-self: center; margin-right: auto; }
+  label { display: grid; gap: 2px; font-size: 13px; color: var(--muted); }
+  label > * { font-size: 15px; color: var(--text); }
+  main { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 12px; padding: 12px; }
+  section { min-width: 0; min-height: 0; display: flex; flex-direction: column; background: var(--panel);
+            border: 1px solid var(--line); border-radius: 8px; }
+  .bar { display: flex; justify-content: space-between; gap: 12px; padding: 10px 14px;
+         border-bottom: 1px solid var(--line); }
+  .scroll { flex: 1; overflow-y: auto; padding: 14px; }
+  .muted { color: var(--muted); }
+  .small { font-size: 13px; }
+  .bubble { width: fit-content; max-width: 85%; margin-bottom: 10px; padding: 8px 12px; border-radius: 10px;
+            border: 1px solid var(--line); white-space: pre-wrap; overflow-wrap: anywhere; }
+  .bubble.customer { margin-left: auto; background: var(--customer); border-color: transparent; }
+  #composer { display: flex; gap: 8px; padding: 10px 14px; border-top: 1px solid var(--line); }
+  #composer textarea { flex: 1; resize: none; }
+  #notice { min-height: 1.45em; padding: 0 14px 8px; }
+  #notice.error, .failed { color: var(--bad); }
+  .run { margin-bottom: 18px; }
+  .run-head { display: flex; justify-content: space-between; gap: 8px; }
+  .stop { font-weight: 600; }
+  ol { list-style: none; margin: 8px 0 0; padding: 0; border-left: 2px solid var(--line); }
+  li { padding: 4px 0 4px 12px; }
+  summary { cursor: pointer; overflow-wrap: anywhere; }
+  code, pre { font: 13px/1.4 ui-monospace, monospace; }
+  pre { margin: 6px 0; padding: 8px; max-height: 320px; overflow: auto; background: var(--bg);
+        border-radius: 6px; white-space: pre-wrap; overflow-wrap: anywhere; }
+  @media (max-width: 800px) {
+    body { height: auto; }
+    main { grid-template-columns: 1fr; }
+    .scroll { max-height: 60vh; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>support-agent-lab</h1>
+  <form id="setup"></form>
+  <label>Tenant token
+    <input id="token" form="setup" type="password" autocomplete="off" required size="24"
+           placeholder="from issue_token">
+  </label>
+  <label>Customer
+    <select id="customer" form="setup">
+      {% for tenant, customers in tenants.items %}
+      <optgroup label="{{ tenant }}">
+        {% for number, name, language in customers %}
+        <option value="{{ number }}">{{ number }} {{ name }} ({{ language }})</option>
+        {% endfor %}
+      </optgroup>
+      {% endfor %}
+      <option value="">Unknown customer</option>
+    </select>
+  </label>
+  <button form="setup" id="start">Start conversation</button>
+</header>
+<main>
+  <section aria-labelledby="chat-title">
+    <div class="bar"><h2 id="chat-title">Dialogue</h2><span id="status" class="muted small"></span></div>
+    <div id="messages" class="scroll" role="log">
+      <p class="muted">Paste a tenant token, pick a customer of that tenant and start a conversation.</p>
+    </div>
+    <form id="composer">
+      <textarea id="text" rows="2" maxlength="4000" required disabled aria-label="Message"
+                placeholder="Mein Zähler zeigt heute 4711 kWh."></textarea>
+      <button id="send" disabled>Send</button>
+    </form>
+    <div id="notice" class="small muted" role="status"></div>
+  </section>
+  <section aria-labelledby="trace-title">
+    <div class="bar"><h2 id="trace-title">Trace</h2><span id="totals" class="muted small"></span></div>
+    <div id="trace" class="scroll">
+      <p class="muted">Every message starts one run of the agent. Its steps appear here.</p>
+    </div>
+  </section>
+</main>
+<script nonce="{{ csp_nonce }}">
+"use strict";
+const $ = (id) => document.getElementById(id);
+// The token lives in this variable and in the input field, nowhere else: a reload forgets it.
+let token = "";
+let conversation = null;
+let pending = null; // the message being sent: a retry reuses its id, so the agent runs only once
+
+// All text goes in through textContent: replies and traces are never parsed as HTML.
+function el(tag, className, ...children) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  node.append(...children.filter((child) => child !== null && child !== ""));
+  return node;
+}
+
+function notice(text, isError = false) {
+  $("notice").textContent = text;
+  $("notice").className = "small " + (isError ? "error" : "muted");
+}
+
+async function api(method, path, body, headers = {}) {
+  let response;
+  try {
+    response = await fetch("/api/v1/conversations" + path, {
+      method,
+      headers: { Authorization: "Bearer " + token, "Content-Type": "application/json", ...headers },
+      body: body ? JSON.stringify(body) : undefined,
+      credentials: "omit",
+    });
+  } catch {
+    throw new Error("The server did not answer. Is it running?");
+  }
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(response.status + ": " + (data.detail || JSON.stringify(data)));
+  return data;
+}
+
+const STATUS = {
+  open: "open",
+  awaiting_confirmation: "waiting for the customer's yes",
+  handed_off: "handed off to a person",
+};
+
+function setBusy(busy) {
+  const closed = !conversation || conversation.status === "handed_off";
+  $("text").disabled = $("send").disabled = busy || closed;
+  $("start").disabled = busy;
+}
+
+function bubble(role, content) {
+  return el("div", "bubble " + role, content);
+}
+
+const seconds = (ms) => (ms / 1000).toFixed(1) + " s";
+
+function step(s) {
+  const p = s.payload;
+  let title = s.kind;
+  let info = "";
+  let failed = false;
+  if (s.kind === "llm_call") {
+    const calls = p.message.tool_calls.map((call) => call.name).join(", ");
+    title = "Model call";
+    info = (calls ? "asks for " + calls : p.stop_reason) + ", " + seconds(s.latency_ms);
+  } else if (s.kind === "tool_call") {
+    title = "Tool call";
+    info = p.name + "(" + Object.entries(p.arguments).map(([k, v]) => k + "=" + JSON.stringify(v)).join(", ") + ")";
+  } else if (s.kind === "tool_result") {
+    title = "Tool result";
+    failed = !p.ok;
+    info = p.name + (p.ok ? " ok" : " failed") + (p.replayed ? " (replayed)" : "");
+  } else if (s.kind === "error") {
+    title = "Error";
+    failed = true;
+    info = p.error_type;
+  }
+  const summary = el("summary", failed ? "failed" : "", title + " ", el("span", failed ? "" : "muted", info));
+  return el("li", "", el("details", "", summary, el("pre", "", JSON.stringify(p, null, 2))));
+}
+
+function run(r) {
+  const facts = [
+    "prompt " + r.prompt_version,
+    r.model || r.provider,
+    r.llm_calls + (r.llm_calls === 1 ? " model call" : " model calls"),
+    r.total_tokens + " tokens",
+    r.cost_usd === null ? "" : "$" + r.cost_usd,
+    seconds(r.latency_ms),
+  ].filter(Boolean).join(" · ");
+  const articles = r.kb_articles.map((a) => a.title || a.source_path).join(", ");
+  return el("div", "run",
+    el("div", "run-head", el("span", "", "Run " + r.id), el("span", "stop", r.stop_reason || "running")),
+    el("div", "muted small", facts),
+    articles ? el("div", "muted small", "Articles given to the model: " + articles) : null,
+    el("ol", "small", ...r.steps.map(step)));
+}
+
+function show(data) {
+  conversation = data;
+  $("status").textContent = "#" + data.id + ", " + (STATUS[data.status] || data.status)
+    + (data.handoff_reason ? " (" + data.handoff_reason + ")" : "");
+  $("messages").replaceChildren(...data.messages.map((m) => bubble(m.role, m.content)));
+  $("trace").replaceChildren(...data.runs.map(run));
+  const tokens = data.runs.reduce((sum, r) => sum + r.total_tokens, 0);
+  $("totals").textContent = data.runs.length ? data.runs.length + " runs, " + tokens + " tokens" : "";
+  $("messages").scrollTop = $("messages").scrollHeight;
+  if ($("trace").lastElementChild) $("trace").lastElementChild.scrollIntoView({ block: "nearest" });
+}
+
+$("setup").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const previous = token;
+  token = $("token").value.trim();
+  setBusy(true);
+  try {
+    const started = await api("POST", "", { customer_number: $("customer").value || null });
+    pending = null;
+    show({ ...started, messages: [], runs: [] });
+    notice("Conversation started.");
+  } catch (error) {
+    token = previous; // the open conversation, if any, still works
+    notice(error.message, true);
+  }
+  setBusy(false);
+  $("text").focus();
+});
+
+$("composer").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const text = $("text").value.trim();
+  if (!text || !conversation) return;
+  if (!pending || pending.text !== text) pending = { text, id: crypto.randomUUID() };
+  const mine = bubble("customer", text);
+  $("messages").append(mine);
+  $("messages").scrollTop = $("messages").scrollHeight;
+  setBusy(true);
+  notice("The agent is working...");
+  const path = "/" + conversation.id;
+  try {
+    await api("POST", path + "/messages", { content: text }, { "X-Request-ID": pending.id });
+    pending = null;
+    $("text").value = "";
+    show(await api("GET", path));
+    notice(conversation.status === "handed_off"
+      ? "A person takes over from here. Start a new conversation to go on." : "");
+  } catch (error) {
+    if (pending) mine.remove(); // not delivered: the text is still in the input field
+    notice(error.message, true);
+  }
+  setBusy(false);
+  $("text").focus();
+});
+
+$("text").addEventListener("keydown", (event) => {
+  if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
+    event.preventDefault();
+    $("composer").requestSubmit();
+  }
+});
+</script>
+</body>
+</html>

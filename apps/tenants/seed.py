@@ -163,6 +163,11 @@ _TENANTS: dict[str, tuple[str, list[_CustomerSeed]]] = {
 }
 
 
+def demo_customers() -> dict[str, list[tuple[str, str, str]]]:
+    """Number, name and language of the demo customers, by tenant name (for the chat page)."""
+    return {name: [(c.number, c.name, c.language) for c in people] for name, people in _TENANTS.values()}
+
+
 def _invoice_dates(status: str, today: date) -> dict[str, date]:
     """Dates relative to today, so "overdue" really is past due and "open" is not."""
     if status == Invoice.Status.OPEN:
