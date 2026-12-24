@@ -5,7 +5,7 @@ requires-python = ">=3.14"
 license = "MIT"
 license-files = ["LICENSE"]
 dependencies = [
-    "anthropic>=2.14.0",
+    "anthropic>=2.23.0",
     "django>=6.1.4",
     "djangorestframework>=3.18.3",
     "httpx>=0.29.0",
@@ -18,7 +18,7 @@ dependencies = [
 dev = [
     "pytest>=9.2.0",
     "pytest-django>=4.14.0",
-    "ruff>=0.17.6",
+    "ruff>=0.17.8",
 ]
 
 [tool.ruff]
