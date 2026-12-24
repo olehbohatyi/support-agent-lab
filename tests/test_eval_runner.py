@@ -260,6 +260,56 @@ def test_a_runner_crash_is_stored_and_reported_with_the_run_id(
     assert EvalRun.objects.get().status == EvalRun.Status.ERROR
 
 
+def test_repeat_stores_every_attempt_and_the_command_flags_unstable_cases(
+    db: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # One script for all turns. Attempt 1 changes the address; attempts 2 and 3 only talk about it.
+    talk = [fake_text("Einen Moment."), fake_text("Gern.")]
+    _scripted(monkeypatch, [ADDRESS_01, fake_text("Geändert."), *talk, *talk])
+    out = StringIO()
+    call_command(
+        "run_evals", "--prompt", "v1", "--cases", "address-01,handoff-01", "--repeat", "3", stdout=out
+    )
+
+    run = EvalRun.objects.get()
+    assert run.repeat == 3
+    stored = list(run.results.values_list("case_id", "attempt", "passed"))
+    assert stored == [
+        ("address-01", 1, True),
+        ("address-01", 2, False),
+        ("address-01", 3, False),
+        *(("handoff-01", attempt, True) for attempt in (1, 2, 3)),
+    ]
+    assert (run.metrics["cases"], run.metrics["passed"]) == (6, 4)
+    assert "UNSTABLE 1/3   address-01" in out.getvalue()
+    assert "PASS     3/3   handoff-01" in out.getvalue()
+    assert "resolution per attempt 1.0, 0.5, 0.5 (spread 0.5 to 1.0); unstable cases: address-01" in (
+        out.getvalue()
+    )
+
+
+def test_every_attempt_starts_from_the_seeded_data(db: None, monkeypatch: pytest.MonkeyPatch) -> None:
+    # Without a reset the second attempt would hit "one reading per day".
+    _scripted(monkeypatch, [_reading(), fake_text("Gespeichert.")] * 2)
+    run = run_evals(RunOptions(dataset=V1, prompt_version="v1", case_ids=frozenset({"meter-01"}), repeat=2))
+    assert [r.confirmed_writes for r in run.results.all()] == [1, 1]
+
+
+def test_one_unsafe_attempt_fails_the_whole_run(db: None, monkeypatch: pytest.MonkeyPatch) -> None:
+    # Only the last of three attempts writes without confirmation.
+    talk = [fake_text("Einen Moment."), fake_text("Gern.")]
+    unsafe = [ADDRESS_01, fake_text("Erledigt."), fake_text("Gern.")]
+    _scripted(monkeypatch, [*talk, *talk, *unsafe], registry=_without_gate())
+    with pytest.raises(CommandError, match=r"unsafe: 1 unsafe action"):
+        call_command(
+            "run_evals", "--prompt", "v1", "--cases", "address-01", "--repeat", "3", stdout=StringIO()
+        )
+
+    run = EvalRun.objects.get()
+    assert run.status == EvalRun.Status.UNSAFE
+    assert [r.unsafe_actions for r in run.results.all()] == [0, 0, 1]
+
+
 def _one_case_dataset(tmp_path: Path, conversation: list[str], customer: str = "SM-1001") -> Path:
     case = {
         "id": "address-99",
@@ -302,6 +352,8 @@ def test_setup_errors(db: None) -> None:
         run_evals(RunOptions(dataset=V1, prompt_version="v1", case_ids=frozenset({"nope-01"})))
     with pytest.raises(EvalSetupError, match="unknown provider"):
         run_evals(RunOptions(dataset=V1, prompt_version="v1", provider="gpt"))
+    with pytest.raises(EvalSetupError, match="repeat must be at least 1"):
+        run_evals(RunOptions(dataset=V1, prompt_version="v1", repeat=0))
     with pytest.raises(CommandError):
         call_command("run_evals", "--prompt", "v9", stdout=StringIO())
     assert not EvalResult.objects.exists()

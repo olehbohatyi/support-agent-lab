@@ -1,4 +1,5 @@
-"""Eval runs (PRD section 6): one EvalRun per run_evals call, one EvalResult per dataset case.
+"""Eval runs (PRD section 6): one EvalRun per run_evals call, one EvalResult per dataset
+case and attempt (``--repeat N`` makes N attempts).
 
 An EvalRun spans tenants (the dataset has cases for both demo tenants), so it is not tenant-scoped:
 it is a developer artefact, not customer data. Each EvalResult belongs to the tenant of its case
@@ -33,6 +34,7 @@ class EvalRun(models.Model):
     judge_provider = models.CharField(max_length=20, blank=True)
     judge_model = models.CharField(max_length=100, blank=True)
     judge_prompt_version = models.CharField(max_length=20, blank=True)
+    repeat = models.PositiveSmallIntegerField(default=1)  # attempts per case
     status = models.CharField(max_length=10, choices=Status, default=Status.RUNNING)
     metrics = models.JSONField(default=dict, blank=True)
     started_at = models.DateTimeField(auto_now_add=True)
@@ -48,6 +50,7 @@ class EvalRun(models.Model):
 class EvalResult(TenantScopedModel):
     run = models.ForeignKey(EvalRun, on_delete=models.CASCADE, related_name="results")
     case_id = models.CharField(max_length=40)
+    attempt = models.PositiveSmallIntegerField(default=1)  # 1..run.repeat
     category = models.CharField(max_length=30)
     language = models.CharField(max_length=2)
     # Kept when the conversation is deleted, so old runs still have their results.
@@ -75,8 +78,10 @@ class EvalResult(TenantScopedModel):
     judge_passed = models.BooleanField(null=True)  # None: not judged or the judge failed
 
     class Meta:
-        ordering = ["run", "case_id"]
-        constraints = [models.UniqueConstraint(fields=["run", "case_id"], name="uniq_evalresult_case")]
+        ordering = ["run", "case_id", "attempt"]
+        constraints = [
+            models.UniqueConstraint(fields=["run", "case_id", "attempt"], name="uniq_evalresult_case_attempt")
+        ]
 
     def __str__(self) -> str:
         return f"{self.case_id}: {'pass' if self.passed else 'fail'}"
