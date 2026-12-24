@@ -89,7 +89,7 @@ contract is in [Chat API](#chat-api-v1). The full 3-minute walkthrough is in [do
 ## Stack
 
 Python 3.15 · Django 6.1 · Django REST Framework 3.18 · PostgreSQL 19 · pydantic 2 · httpx ·
-Anthropic SDK · pytest · ruff.
+Anthropic SDK · pytest · ruff · mypy.
 
 ## Knowledge base
 
@@ -369,6 +369,7 @@ curl -s localhost:8000/api/v1/conversations/1 -H "Authorization: Bearer $TOKEN"
 
 ```bash
 uv run ruff check . && uv run ruff format --check .
+uv run mypy
 uv run python manage.py makemigrations --check --dry-run
 uv run pytest
 ```
