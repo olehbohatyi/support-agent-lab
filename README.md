@@ -281,14 +281,18 @@ curl -s -X POST localhost:8000/api/v1/conversations \
 curl -s -X POST localhost:8000/api/v1/conversations/1/messages \
   -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
   -H "X-Request-ID: msg-0001" \
-  -d '{"content": "Hallo, wie ist mein Tarif?"}'
+  -d '{"content": "Kann ich meinen Abschlag senken?"}'
 # 201 {"conversation_id": 1, "reply": "...", "stop_reason": "final_answer",
-#      "status": "open", "run_id": 1, "replayed": false}
+#      "status": "open", "run_id": 1, "replayed": false,
+#      "kb_articles": [{"title": "Abschlag ändern", "source_path": "abschlag.de.md"}, ...]}
 ```
 
 - `stop_reason`: `final_answer`, `handoff`, `awaiting_confirmation`, `max_steps`, `budget_exceeded`, `error`.
   `budget_exceeded` covers tokens and time (a run stops after 150 seconds, plus at most one model call).
   When the agent gives up (the last three), the reply is a fixed fallback and the conversation is handed off.
+- `kb_articles` are the knowledge-base articles the model was given for this message, best match first (up to 3,
+  may be empty). They are search results, not citations: the model may have used one, several or none. A channel
+  should show them as "related articles", and only next to a `final_answer`.
 - `X-Request-ID` is optional. A retry with the same id returns the first reply with `200` and
   `"replayed": true`; the agent and its write tools do not run again. The id is echoed in the response header.
   Reusing an id for a different message is a `409`. `status` is the conversation's current status, also on a replay.
@@ -309,6 +313,7 @@ curl -s -X POST localhost:8000/api/v1/conversations/1/messages \
 curl -s localhost:8000/api/v1/conversations/1 -H "Authorization: Bearer $TOKEN"
 # 200 {"id": 1, "status": "open", "messages": [...],
 #      "runs": [{"stop_reason": "final_answer", "total_tokens": 42, "cost_usd": null,
+#                "kb_articles": [],
 #                "steps": [{"index": 0, "kind": "llm_call", "latency_ms": 3, "payload": {...}}]}]}
 ```
 
