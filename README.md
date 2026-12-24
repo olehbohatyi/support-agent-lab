@@ -1,5 +1,6 @@
 # support-agent-lab
 
+[![CI](https://github.com/olehbohatyi/support-agent-lab/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/olehbohatyi/support-agent-lab/actions/workflows/ci.yml)
 [![Python 3.14+](https://img.shields.io/badge/python-3.14%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![Django 6.1](https://img.shields.io/badge/django-6.1-092E20?logo=django&logoColor=white)](https://www.djangoproject.com/)
 [![PostgreSQL 19](https://img.shields.io/badge/postgresql-19-4169E1?logo=postgresql&logoColor=white)](https://www.postgresql.org/)
@@ -358,7 +359,7 @@ curl -s localhost:8000/api/v1/conversations/1 -H "Authorization: Bearer $TOKEN"
 - **Not a product.** It is my own take on the problem.
 - **Synchronous and simple on purpose:** no streaming, no async views, no task queue, no vector database,
   no agent framework. Each is a deliberate cut, explained in `docs/DECISIONS.md` (ADR-005, ADR-009, ADR-016).
-- **Not production-hardened:** no deployment, no CI pipeline, no real channels (e-mail, WhatsApp, voice), no
+- **Not production-hardened:** no deployment, no real channels (e-mail, WhatsApp, voice), no
   user accounts beyond the Django admin, no DSGVO review. Logs avoid personal data, but nobody has audited it.
 - **The judge is not calibrated** against human ratings.
 - **Written with Claude Code.** I set the scope (a PRD) and reviewed each diff and its tests.
@@ -372,6 +373,7 @@ uv run pytest
 ```
 
 Tests run against Postgres (the one from `docker compose`) and use the fake provider only: no network.
+GitHub Actions runs the same checks and the quick start on every pull request and on `main`.
 
 ## License
 
