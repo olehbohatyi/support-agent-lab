@@ -47,6 +47,15 @@ def _conversation_out(conversation: Conversation) -> dict[str, Any]:
     }
 
 
+def _kb_articles(run: AgentRun) -> list[dict[str, Any]]:
+    """The articles the model was given, best match first. Not proof that the reply used them."""
+    # Runs stored before titles were recorded have none.
+    return [
+        {"title": doc.get("title"), "source_path": doc["source_path"]}
+        for doc in run.context.get("kb_docs", [])
+    ]
+
+
 def _run_out(run: AgentRun) -> dict[str, Any]:
     return {
         "id": run.pk,
@@ -62,6 +71,7 @@ def _run_out(run: AgentRun) -> dict[str, Any]:
         "cost_usd": str(run.cost_usd) if run.cost_usd is not None else None,
         "latency_ms": run.latency_ms,
         "started_at": run.started_at,
+        "kb_articles": _kb_articles(run),
         "steps": [
             {"index": s.index, "kind": s.kind, "latency_ms": s.latency_ms, "payload": s.payload}
             for s in run.steps.all()  # prefetched
@@ -176,6 +186,7 @@ class MessagesView(APIView):
                 # The conversation's current status, also on a replay.
                 "status": result.conversation.status,
                 "run_id": result.run.pk,
+                "kb_articles": _kb_articles(result.run),
                 "replayed": result.replayed,
             },
             # A replay returns what the first request returned, but says so.

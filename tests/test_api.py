@@ -21,6 +21,7 @@ from apps.agent.models import AgentRun
 from apps.agent.tools.crm_tools import default_registry
 from apps.conversations.models import Conversation, Message
 from apps.crm_mock.models import Customer
+from apps.knowledge.models import KnowledgeDoc
 from apps.tenants.auth import hash_token, issue_token
 from apps.tenants.models import AgentConfig, Tenant
 from apps.tenants.seed import seed_demo
@@ -413,3 +414,53 @@ def test_the_model_gets_kb_articles_and_the_run_records_them(
     run = AgentRun.objects.get()
     assert run.system_prompt == system
     assert run.context["kb_docs"][0]["source_path"] == "abschlag.de.md"
+
+
+ABSCHLAG = {"title": "Abschlag ändern", "source_path": "abschlag.de.md"}
+
+
+def test_the_reply_and_the_trace_name_the_kb_articles(
+    api: Api, scripted: Callable[..., FakeProvider]
+) -> None:
+    scripted(fake_text("Bis zum 20. des Monats."))
+    conversation_id = _start(api.alpha, api.alpha_customer)
+    question = "Kann ich meinen Abschlag senken?"
+    first = _say(api.alpha, conversation_id, question, HTTP_X_REQUEST_ID="kb-1").json()
+    replay = _say(api.alpha, conversation_id, question, HTTP_X_REQUEST_ID="kb-1").json()
+
+    assert first["kb_articles"][0] == ABSCHLAG
+    assert replay["replayed"] is True
+    assert replay["kb_articles"] == first["kb_articles"]
+    trace = api.alpha.get(f"/api/v1/conversations/{conversation_id}").json()
+    assert trace["runs"][0]["kb_articles"] == first["kb_articles"]
+
+
+def test_the_articles_are_those_of_the_run_not_of_the_kb_now(
+    api: Api, scripted: Callable[..., FakeProvider]
+) -> None:
+    scripted(fake_text("Bis zum 20. des Monats."))
+    conversation_id = _start(api.alpha, api.alpha_customer)
+    _say(api.alpha, conversation_id, "Kann ich meinen Abschlag senken?")
+    KnowledgeDoc.objects.for_tenant(api.alpha_tenant).delete()
+
+    trace = api.alpha.get(f"/api/v1/conversations/{conversation_id}").json()
+    assert trace["runs"][0]["kb_articles"][0] == ABSCHLAG
+
+
+def test_no_articles_when_the_model_was_not_asked(api: Api) -> None:
+    conversation_id = _start(api.alpha, api.alpha_customer)
+    reply = _say(api.alpha, conversation_id, "Abschlag! Ich will mit einem Menschen sprechen").json()
+
+    assert reply["stop_reason"] == "handoff"
+    assert reply["kb_articles"] == []
+
+
+def test_a_run_stored_before_titles_were_recorded_still_loads(api: Api) -> None:
+    conversation_id = _start(api.alpha, api.alpha_customer)
+    _say(api.alpha, conversation_id, "Kann ich meinen Abschlag senken?")
+    run = AgentRun.objects.get()
+    run.context["kb_docs"] = [{"id": 1, "source_path": "abschlag.de.md", "rank": 0.5}]
+    run.save(update_fields=["context"])
+
+    trace = api.alpha.get(f"/api/v1/conversations/{conversation_id}").json()
+    assert trace["runs"][0]["kb_articles"] == [{"title": None, "source_path": "abschlag.de.md"}]
