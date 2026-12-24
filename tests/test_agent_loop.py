@@ -6,6 +6,7 @@ import json
 import logging
 from dataclasses import dataclass, field
 from decimal import Decimal
+from itertools import pairwise
 
 import pytest
 
@@ -117,6 +118,24 @@ def test_tool_round_trip_feeds_the_result_back(ctx: ToolContext) -> None:
     assert second_call[2].tool_call_id == "c1"
     assert "Strom Basis" in second_call[2].content
     assert _kinds(result.run) == ["llm_call", "tool_call", "tool_result", "llm_call"]
+
+
+def test_a_run_only_appends_to_what_the_model_has_seen(ctx: ToolContext) -> None:
+    """Claude Opus 5.6 answers 400 if the system prompt, the tools or an earlier message change
+    under a thinking block that is sent back."""
+    provider = FakeProvider.scripted(
+        [
+            fake_tool_call(*LIST_CONTRACTS, call_id="c1"),
+            fake_tool_call(*LIST_CONTRACTS, call_id="c2"),
+            fake_text("Ihr Tarif ist Strom Basis."),
+        ]
+    )
+    _loop(provider).run(ctx, [LLMMessage.user("Welcher Tarif?")])
+
+    assert len(provider.calls) == 3
+    for before, after in pairwise(provider.calls):
+        assert after.messages[: len(before.messages)] == before.messages
+        assert (after.tools, after.config) == (before.tools, before.config)
 
 
 def test_any_run_can_be_reconstructed_from_the_trace(ctx: ToolContext) -> None:
@@ -384,12 +403,12 @@ def test_cost_is_priced_per_reply_model(ctx: ToolContext) -> None:
     sonnet = Usage(output_tokens=1_000_000)
     provider = FakeProvider.scripted(
         [
-            fake_tool_call(*LIST_CONTRACTS, model="claude-opus-5-5").model_copy(update={"usage": opus}),
+            fake_tool_call(*LIST_CONTRACTS, model="claude-opus-5-6").model_copy(update={"usage": opus}),
             fake_text("ok", model="claude-sonnet-5-5").model_copy(update={"usage": sonnet}),
         ]
     )
     limits = RunLimits(token_budget=10_000_000)
-    loop = AgentLoop(provider, default_registry(), CompletionConfig(model="claude-opus-5-5"), limits)
+    loop = AgentLoop(provider, default_registry(), CompletionConfig(model="claude-opus-5-6"), limits)
     result = loop.run(ctx, [LLMMessage.user("Hallo")])
 
     assert result.run.cost_usd == Decimal("14.000000")  # 1M opus input ($4) + 1M sonnet output ($10)

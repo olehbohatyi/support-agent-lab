@@ -20,7 +20,7 @@ from apps.agent.llm.errors import (
 )
 from apps.agent.llm.registry import provider_by_name
 
-CONFIG = CompletionConfig(model="claude-opus-5-5", system="You help customers.")
+CONFIG = CompletionConfig(model="claude-opus-5-6", system="You help customers.")
 TOOL = ToolSpec(
     name="get_invoice_status",
     description="Look up an invoice.",

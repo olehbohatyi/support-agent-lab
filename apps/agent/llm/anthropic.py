@@ -2,7 +2,7 @@
 
 Decisions (see docs/DECISIONS.md, ADR-005):
 - the SDK client is created with ``max_retries=0``; RetryingProvider is the only retry layer;
-- no ``thinking`` parameter: thinking is always on for Claude Opus 5.5, depth is set by effort;
+- no ``thinking`` parameter: thinking is always on for Claude Opus 5.6, depth is set by effort;
 - ``tool_choice`` stays "auto" (forced tool choice returns a 400 on current models);
 - server-side refusal fallbacks are on by default (``fallbacks="default"``); a refusal that
   still comes back is reported as StopReason.REFUSAL, not raised;

@@ -29,7 +29,7 @@ def _run(prompt: str, results: dict[str, dict[str, Any]], **fields: Any) -> Eval
         git_dirty=False,
         prompt_version=prompt,
         provider="anthropic",
-        model="claude-opus-5-5",
+        model="claude-opus-5-6",
         status=fields.pop("status", EvalRun.Status.COMPLETED),
         metrics={
             "cases": len(results),
@@ -118,7 +118,7 @@ def test_runs_that_are_not_comparable_are_warned_about(seeded: None) -> None:
         {"faq-01": {"passed": True}, "faq-09": {"passed": True}},
         dataset_sha256="b" * 64,
         judge_provider="anthropic",
-        judge_model="claude-opus-5-5",
+        judge_model="claude-opus-5-6",
         judge_prompt_version="v1",
     )
     a.judge_provider, a.judge_model, a.judge_prompt_version = "anthropic", "claude-sonnet-5-5", "v1"
