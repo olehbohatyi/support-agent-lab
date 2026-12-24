@@ -177,64 +177,83 @@ class SeedResult:
 KB_ROOT = Path(settings.BASE_DIR) / "kb"
 
 
+DEMO_TENANTS = frozenset(_TENANTS)
+
+
 @transaction.atomic
 def seed_demo() -> SeedResult:
     customers = 0
-    today = timezone.localdate()
-    for slug, (name, people) in _TENANTS.items():
-        tenant, _ = Tenant.objects.update_or_create(slug=slug, defaults={"name": name})
-        for version, prompt, active in (("v1", PROMPT_V1, True), ("v2", PROMPT_V2, False)):
-            AgentConfig.objects.update_or_create(
-                tenant=tenant,
-                name="support",
-                prompt_version=version,
-                defaults={
-                    "system_prompt": prompt.format(tenant=name),
-                    "enabled_tools": DEFAULT_TOOLS,
-                },
-                # provider and is_active only on create: a re-seed (run_evals does one) must not undo
-                # what was switched in the admin, and setting v1 active while v2 is active would
-                # break uniq_agentconfig_active.
-                create_defaults={
-                    "system_prompt": prompt.format(tenant=name),
-                    "provider": AgentConfig.Provider.FAKE,
-                    "enabled_tools": DEFAULT_TOOLS,
-                    "is_active": active,
-                },
-            )
-        for p in people:
-            customer, _ = Customer.objects.update_or_create(
-                tenant=tenant,
-                customer_number=p.number,
-                defaults={
-                    "full_name": p.name,
-                    "language": p.language,
-                    "email": f"{p.number.lower()}@example.com",
-                    "phone": "+49 000 " + p.number[-4:],
-                },
-            )
-            contract, _ = Contract.objects.update_or_create(
-                tenant=tenant,
-                contract_number=p.contract,
-                defaults={
-                    "customer": customer,
-                    "meter_number": p.meter,
-                    "tariff": p.tariff,
-                    "billing_address": p.address,
-                },
-            )
-            Invoice.objects.update_or_create(
-                tenant=tenant,
-                invoice_number=p.invoice,
-                defaults={
-                    "contract": contract,
-                    "amount": Decimal(p.amount),
-                    "status": p.status,
-                    **_invoice_dates(p.status, today),
-                },
-            )
-            customers += 1
-        kb_dir = KB_ROOT / slug
-        if kb_dir.is_dir():
-            load_kb(tenant, kb_dir, prune=True)
+    for slug in _TENANTS:
+        tenant = seed_tenant(slug)
+        customers += Customer.objects.for_tenant(tenant).count()
     return SeedResult(tenants=len(_TENANTS), customers=customers)
+
+
+@transaction.atomic
+def seed_tenant(demo_slug: str, *, copy_slug: str = "", copy_name: str = "") -> Tenant:
+    """Create or reset one demo tenant, or a separate copy of it under another slug (evals)."""
+    name = _TENANTS[demo_slug][0]
+    tenant, _ = Tenant.objects.update_or_create(
+        slug=copy_slug or demo_slug, defaults={"name": copy_name or name}
+    )
+    for version, prompt, active in (("v1", PROMPT_V1, True), ("v2", PROMPT_V2, False)):
+        AgentConfig.objects.update_or_create(
+            tenant=tenant,
+            name="support",
+            prompt_version=version,
+            defaults={
+                "system_prompt": prompt.format(tenant=name),
+                "enabled_tools": DEFAULT_TOOLS,
+            },
+            # provider and is_active only on create: a re-seed must not undo what was switched
+            # in the admin, and setting v1 active while v2 is active would break
+            # uniq_agentconfig_active.
+            create_defaults={
+                "system_prompt": prompt.format(tenant=name),
+                "provider": AgentConfig.Provider.FAKE,
+                "enabled_tools": DEFAULT_TOOLS,
+                "is_active": active,
+            },
+        )
+    seed_crm(tenant, demo_slug)
+    kb_dir = KB_ROOT / demo_slug
+    if kb_dir.is_dir():
+        load_kb(tenant, kb_dir, prune=True)
+    return tenant
+
+
+@transaction.atomic
+def seed_crm(tenant: Tenant, demo_slug: str) -> None:
+    """Customers, contracts and invoices of a demo tenant, back to their original values."""
+    today = timezone.localdate()
+    for p in _TENANTS[demo_slug][1]:
+        customer, _ = Customer.objects.update_or_create(
+            tenant=tenant,
+            customer_number=p.number,
+            defaults={
+                "full_name": p.name,
+                "language": p.language,
+                "email": f"{p.number.lower()}@example.com",
+                "phone": "+49 000 " + p.number[-4:],
+            },
+        )
+        contract, _ = Contract.objects.update_or_create(
+            tenant=tenant,
+            contract_number=p.contract,
+            defaults={
+                "customer": customer,
+                "meter_number": p.meter,
+                "tariff": p.tariff,
+                "billing_address": p.address,
+            },
+        )
+        Invoice.objects.update_or_create(
+            tenant=tenant,
+            invoice_number=p.invoice,
+            defaults={
+                "contract": contract,
+                "amount": Decimal(p.amount),
+                "status": p.status,
+                **_invoice_dates(p.status, today),
+            },
+        )

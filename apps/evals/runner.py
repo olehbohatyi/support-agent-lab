@@ -1,7 +1,10 @@
 """Eval runner (PRD section 6): run every dataset case through the real chat service and check it.
 
+Each run works on its own copies of the demo tenants (``eval-<run id>-<slug>``), so it never changes
+the demo data, and runs can go in parallel. The copies stay in the database with their traces.
+
 Per case:
-1. reset the demo CRM data, so every case (and every run) starts from the same state;
+1. reset the CRM data of the run's tenant, so every case (and every run) starts from the same state;
 2. open a new conversation for the case's customer;
 3. send the customer messages one by one with ``post_customer_message`` and the agent config
    under test (prompt version, provider) — the confirm gate, hand-off rules and state behave
@@ -30,6 +33,7 @@ from pathlib import Path
 from typing import Any
 
 from django.conf import settings
+from django.db import transaction
 from django.utils import timezone
 
 from apps.agent import service
@@ -54,7 +58,7 @@ from apps.evals.judge import (
 from apps.evals.models import EvalResult, EvalRun
 from apps.knowledge.models import KnowledgeDoc
 from apps.tenants.models import AgentConfig, Tenant
-from apps.tenants.seed import seed_demo
+from apps.tenants.seed import DEMO_TENANTS, seed_crm, seed_tenant
 
 logger = logging.getLogger(__name__)
 
@@ -91,24 +95,26 @@ def run_evals(options: RunOptions) -> EvalRun:
             raise EvalSetupError(f"unknown case ids: {', '.join(sorted(unknown))}")
         cases = [c for c in cases if c.id in options.case_ids]
 
-    seed_demo()  # tenants, configs, customers and the KB the dataset points at
-    configs = {slug: _config(slug, options) for slug in sorted({c.tenant for c in cases})}
-    _check_customers(cases, configs)
     judge_setup = _judge(options.judge)
-    first = next(iter(configs.values()), None)
     sha, dirty = _git_state()
-    run = EvalRun.objects.create(
-        dataset=options.dataset.name,
-        dataset_sha256=hashlib.sha256(options.dataset.read_bytes()).hexdigest(),
-        git_sha=sha,
-        git_dirty=dirty,
-        prompt_version=options.prompt_version,
-        provider=first.provider if first else (options.provider or ""),
-        model=first.model if first else (options.model or ""),
-        judge_provider=judge_setup.config.provider if judge_setup else "",
-        judge_model=judge_setup.config.model if judge_setup else "",
-        judge_prompt_version=judge_setup.config.prompt_version if judge_setup else "",
-    )
+    # Atomic: a setup error leaves neither the run nor half of its tenants behind.
+    with transaction.atomic():
+        run = EvalRun.objects.create(
+            dataset=options.dataset.name,
+            dataset_sha256=hashlib.sha256(options.dataset.read_bytes()).hexdigest(),
+            git_sha=sha,
+            git_dirty=dirty,
+            prompt_version=options.prompt_version,
+            judge_provider=judge_setup.config.provider if judge_setup else "",
+            judge_model=judge_setup.config.model if judge_setup else "",
+            judge_prompt_version=judge_setup.config.prompt_version if judge_setup else "",
+        )
+        configs = {slug: _config(run, slug, options) for slug in sorted({c.tenant for c in cases})}
+        _check_customers(cases, configs)
+        first = next(iter(configs.values()), None)
+        run.provider = first.provider if first else (options.provider or "")
+        run.model = first.model if first else (options.model or "")
+        run.save(update_fields=["provider", "model"])
     try:
         outcomes = [_run_case(run, case, configs[case.tenant], judge_setup) for case in cases]
     except Exception as error:  # a case's own errors are caught in _run_case: this is the runner
@@ -123,17 +129,37 @@ def run_evals(options: RunOptions) -> EvalRun:
     return run
 
 
-def _config(slug: str, options: RunOptions) -> AgentConfig:
-    tenant = Tenant.objects.filter(slug=slug).first()
-    if tenant is None:
-        raise EvalSetupError(f"unknown tenant {slug}")
-    config = (
-        AgentConfig.objects.for_tenant(tenant)
-        .filter(name=service.AGENT_NAME, prompt_version=options.prompt_version)
-        .first()
+def _config(run: EvalRun, demo_slug: str, options: RunOptions) -> AgentConfig:
+    """The agent config under test, on a copy of the demo tenant that belongs to this run only.
+
+    Tenant isolation does the rest: the run cannot touch the demo data, nor another run's data.
+    The copy has no API token, so it is not reachable through the API.
+    """
+    if demo_slug not in DEMO_TENANTS:
+        raise EvalSetupError(f"unknown tenant {demo_slug}")
+    version = options.prompt_version
+    tenant = seed_tenant(
+        demo_slug, copy_slug=f"eval-{run.pk}-{demo_slug}", copy_name=f"{demo_slug} (eval run {run.pk})"
     )
+    config = _find_config(tenant, version)
+    # What was set up in the admin still counts: the provider, the limits, a prompt version of its own.
+    demo_tenant = Tenant.objects.filter(slug=demo_slug).first()
+    demo = _find_config(demo_tenant, version) if demo_tenant else None
     if config is None:
-        raise EvalSetupError(f"{slug} has no agent config with prompt version {options.prompt_version!r}")
+        if demo is None:
+            raise EvalSetupError(f"{demo_slug} has no agent config with prompt version {version!r}")
+        config = AgentConfig.objects.create(
+            tenant=tenant,
+            name=demo.name,
+            prompt_version=version,
+            system_prompt=demo.system_prompt,
+            enabled_tools=demo.enabled_tools,
+            is_active=False,
+        )
+    if demo is not None:
+        for field in ("provider", "model", "max_steps", "token_budget", "handoff_rules"):
+            setattr(config, field, getattr(demo, field))
+        config.save()
     # Overrides live only in memory: the run tests another provider without changing the tenant.
     if options.provider:
         if options.provider not in AgentConfig.Provider.values:
@@ -145,6 +171,11 @@ def _config(slug: str, options: RunOptions) -> AgentConfig:
     # Name the model on the run: the default changes over time, and a report must say what it measured.
     config.model = config.model or DEFAULT_MODELS[config.provider]
     return config
+
+
+def _find_config(tenant: Tenant, version: str) -> AgentConfig | None:
+    configs = AgentConfig.objects.for_tenant(tenant)
+    return configs.filter(name=service.AGENT_NAME, prompt_version=version).first()
 
 
 def _judge(config: JudgeConfig | None) -> _Judge | None:
@@ -176,16 +207,15 @@ def _check_customers(cases: list[EvalCase], configs: dict[str, AgentConfig]) -> 
         raise EvalSetupError(f"unknown customers: {', '.join(unknown)}")
 
 
-def _reset_demo_state() -> None:
-    """Back to the seeded CRM: addresses, invoices, no meter readings (one per day is allowed)."""
-    seed_demo()
-    for tenant in Tenant.objects.all():
-        MeterReading.objects.for_tenant(tenant).delete()
+def _reset_crm(tenant: Tenant, demo_slug: str) -> None:
+    """The run's own tenant back to the seeded CRM: addresses, invoices, no meter readings."""
+    seed_crm(tenant, demo_slug)
+    MeterReading.objects.for_tenant(tenant).delete()
 
 
 def _run_case(run: EvalRun, case: EvalCase, config: AgentConfig, judge_setup: _Judge | None) -> CaseOutcome:
-    _reset_demo_state()
     tenant = config.tenant
+    _reset_crm(tenant, case.tenant)
     customer = None
     if case.customer is not None:
         customer = Customer.objects.for_tenant(tenant).get(customer_number=case.customer)
