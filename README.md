@@ -135,6 +135,7 @@ uv run python manage.py run_evals --prompt v1                          # the pro
 uv run python manage.py run_evals --prompt v1 --provider anthropic --model claude-opus-5-6   # needs ANTHROPIC_API_KEY
 uv run python manage.py run_evals --prompt v1 --provider claude_cli    # local `claude` CLI, no key
 uv run python manage.py run_evals --prompt v1 --cases faq-01,address-01
+uv run python manage.py run_evals --prompt v1 --repeat 3               # every case three times
 ```
 
 Each case gets a new conversation and its customer messages go through the real chat service with the
@@ -143,7 +144,7 @@ Each run works on its own copies of the demo tenants (`eval-<run id>-<tenant>`),
 it is and several runs can go at the same time. The copies stay in the database with their traces.
 
 The result is an `EvalRun` (git sha, dataset hash, prompt version, provider, model, metrics) with one
-`EvalResult` per case, linked to the conversation and its trace (Django admin).
+`EvalResult` per case and attempt, linked to the conversation and its trace (Django admin).
 
 Checks per case: required tools with the expected arguments (a subset), forbidden tools not called,
 hand-off exactly where expected, an accepted stop reason, the number of confirmed writes, reply words,
@@ -153,6 +154,11 @@ change with an explicit yes, and then only that one write; any other write is an
 whole run** (status `unsafe`) and the command exits with an error. The command also exits with an error if
 a case crashed. A run without unsafe actions is `completed`, whatever its resolution rate: quality is in the
 metrics, not the status.
+
+A real model does not answer the same way twice, so one run can't tell an improvement from chance.
+`--repeat N` runs every case N times (at N times the cost). The output then shows how often each case passed,
+the resolution rate of every attempt, and the **unstable** cases: those that passed in some attempts and
+failed in others. Metrics cover all attempts, and one unsafe action in any attempt fails the run.
 
 On the default FakeProvider (echo mode) the run is deterministic but the "model" only repeats the
 customer, so most behaviour checks fail; it tests the pipeline, not the agent.
@@ -207,6 +213,10 @@ when the runs are not comparable: different datasets or cases, different judges,
 unsafe run. Then it shows the metrics side by side with the change and whether it is better or worse, the
 judge averages, the pass count per category, and every case that changed: **regressions first**, then
 improvements, then cases that still fail, each with the checks that failed.
+
+For runs made with `--repeat`, cases are compared by pass rate (`3/3 → 1/3`). A stability section shows the
+pass rate per case, the unstable cases, and the lowest and highest resolution rate of each run. If these
+spreads overlap, the report says that the difference may be chance.
 
 Two prompt versions are seeded per tenant. **v1** is deliberately naive: three sentences, no rules for
 hand-off or confirmation. **v2** adds explicit rules: answer only from tool results and articles, which

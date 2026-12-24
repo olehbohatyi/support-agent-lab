@@ -315,6 +315,12 @@ The committed eval reports were made with Opus 5.5 and keep that name; they say 
 - **What is copied:** customers, contracts, invoices, articles and prompts v1/v2 come from the code. Provider, model and limits come from the demo tenant's config, and so does a prompt version that exists only in the database.
 - **Cost:** every run leaves up to two small tenants behind. They have no API token. They can't be deleted in the admin, because agent runs protect the config they used; a cleanup command would have to delete the runs first.
 
+**Revised in B-32: `--repeat N`.** Model answers vary, so a case can run N times in one `EvalRun`; each attempt is its own `EvalResult` with its own trace.
+- **Whole passes, not N times the same case in a row.** Every attempt gives a resolution rate over the full case set, and the spread between passes shows the noise. Slow drift of a provider affects all cases alike.
+- **Metrics cover all attempts,** so averages keep their meaning, but counts grow with N. The unsafe rule does not change: one unsafe action in any attempt fails the run. Three attempts are three chances to catch it, not a vote.
+- **Pass rates and unstable cases are derived from the results** (`apps/evals/attempts.py`), not stored a second time in the metrics.
+- **Alternative:** N separate runs. They need no new code in the runner, but the report would have to join them by hand, and an unsafe action would fail only one of the N.
+
 ## ADR-013: LLM judge next to the checks, with a fixed rubric and a computed pass (B-11)
 
 **Context.** The deterministic checks (ADR-012) see tools, writes, hand-off and words in the reply. They can't see whether a reply states something that isn't true, sounds rude, or switches language. Those need judgement, but a judge is itself a model: noisy, biased and expensive.
@@ -362,6 +368,8 @@ The committed eval reports were made with Opus 5.5 and keep that name; they say 
 - Dataset v2 (B-20) adds 15 harder cases in a separate file, so v1 reports stay comparable. Expectations follow the knowledge base and the tools, not the wording of a prompt, and were committed before the runs. Each prompt runs twice: only a difference that shows up in both runs counts as a hint.
 - On the FakeProvider both prompts give identical results; the end-to-end test proves the pipeline only.
 - One run per prompt: a single flipped case may be model noise. The report lists cases so they can be re-run.
+
+**Revised in B-32: runs with several attempts per case.** Cases are compared by pass rate, and a changed case is marked when it is unstable. The report compares the lowest and highest resolution rate of the two runs and says when they overlap. This is a rule of thumb, not a significance test: with a few attempts a p-value would promise more than the data holds.
 
 ## ADR-015: A rule-based PII scrubber for importing dialogues into evals (B-13)
 
