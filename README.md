@@ -365,10 +365,10 @@ curl -s localhost:8000/api/v1/conversations/1 -H "Authorization: Bearer $TOKEN"
   The German texts were checked by a model, not by a native speaker. Nothing here ran for a real customer.
 - **No real dialogues through the PII scrubber.** It shows how such a pipeline would start; it has not seen
   a real export, and it misses addresses and unknown names.
-- **No proof that prompt v2 is better, only a hint.** On dataset v1 both prompts pass
-  [30 of 30](evals/reports/2026-12-23-claude-opus-5-5-cli-v1-vs-v2.md). On the
-  [harder cases](evals/reports/2026-12-23-claude-opus-5-5-cli-hard-cases-run1.md) v2 invents less in both
-  runs, but mostly in one case. v1 stays active.
+- **No proof that prompt v2 is better, only a hint.** On Claude Opus 5.6, with 3 attempts per case, both
+  prompts pass every attempt on [dataset v1](evals/reports/2026-12-24-claude-opus-5-6-cli-v1-vs-v2.md) and on
+  the [harder cases](evals/reports/2026-12-24-claude-opus-5-6-cli-hard-cases.md). The judge scores v2 slightly
+  higher on dataset v1, and more than half of that gap comes from two cases. v1 stays active.
 - **Not a product.** It is my own take on the problem.
 - **Synchronous and simple on purpose:** no streaming, no async views, no task queue, no vector database,
   no agent framework. Each is a deliberate cut, explained in `docs/DECISIONS.md` (ADR-005, ADR-009, ADR-016).
