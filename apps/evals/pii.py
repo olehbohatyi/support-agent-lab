@@ -14,7 +14,7 @@ machine, and a missed pattern is a bug with a test, not a model's judgement call
 The rules err on the side of removing too much: an over-redacted eval case is still usable,
 a leaked IBAN is not. Not covered: street addresses, dates of birth, free-form names that are
 not in the dictionary. A real pipeline would add an NER model and a human check before any
-data leaves the export (see the README).
+data leaves the export (see docs/EVALS.md).
 """
 
 from __future__ import annotations
