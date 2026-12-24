@@ -42,6 +42,8 @@ why it works that way. Times are cumulative. Everything uses the synthetic demo 
 
 4. In the admin, set `provider` to `anthropic` on the active `support v2` config of Stadtwerke
    Musterstadt (demo). If you forget, part 2 runs on the fake provider and only echoes.
+   Prefer a page to `curl`? <http://localhost:8000/chat/> shows the dialogue and the trace next to each other
+   and can replace the terminal in parts 2 to 4.
 5. Open three things side by side: the admin (`/admin/`), a terminal for `curl`, and the report.
 6. In the terminal, define the helpers below. `chat` sends one customer message to the current
    conversation and prints the reply, the stop reason, the status and the KB articles the model was given.

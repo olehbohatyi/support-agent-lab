@@ -100,6 +100,10 @@ With a real model, a change waits for the customer's yes:
 < Vielen Dank, Ihre Änderung ist gespeichert. [...]             (final_answer)
 ```
 
+**In the browser:** with the server running, open <http://localhost:8000/chat/>, paste a token from `issue_token`
+and pick a customer. The dialogue is on the left, the steps, tools, tokens and stop reason of every run on the
+right. The page exists only with `DJANGO_DEBUG=true`; the token stays in the open tab and a reload forgets it.
+
 [docs/DEMO.md](docs/DEMO.md) is the full 3-minute walkthrough.
 
 ## Results
@@ -139,7 +143,7 @@ separate the two prompts. How the evals work: [docs/EVALS.md](docs/EVALS.md).
 | `apps/agent/` | Context Builder, guardrails, agent loop, trace, chat service |
 | `apps/agent/llm/` | `LLMProvider` interface; Anthropic, Claude CLI and fake providers; retries, pricing |
 | `apps/agent/tools/` | Tool registry, the 5 tools with pydantic argument schemas |
-| `apps/conversations/` | Conversation and Message models, the DRF API |
+| `apps/conversations/` | Conversation and Message models, the DRF API, the chat page |
 | `apps/crm_mock/` | Customers, contracts, meter readings, invoices |
 | `apps/evals/` | Dataset schema, runner, checks, judge, comparison, PII scrubber |
 | `apps/knowledge/` | FAQ articles, Postgres full-text search, `load_kb` |

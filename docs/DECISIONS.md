@@ -26,6 +26,7 @@ DB (ADR-002, ADR-009), why synchronous views (ADR-016).
 - [ADR-019: CI repeats the local checks and never calls a model (B-27)](#adr-019-ci-repeats-the-local-checks-and-never-calls-a-model-b-27)
 - [ADR-020: mypy in strict mode (B-30)](#adr-020-mypy-in-strict-mode-b-30)
 - [ADR-021: Prompt v2 is the active one (B-35)](#adr-021-prompt-v2-is-the-active-one-b-35)
+- [ADR-022: A plain chat page on top of the API, development only (B-39)](#adr-022-a-plain-chat-page-on-top-of-the-api-development-only-b-39)
 
 ## ADR-001: Latest stable toolchain (B-01)
 
@@ -506,3 +507,21 @@ The committed eval reports were made with Opus 5.5 and keep that name; they say 
 **Consequences.**
 - Seeding never switches a tenant that already has an active config, so an existing database keeps v1 until someone changes it in the admin (first off on v1, then on for v2: only one config can be active).
 - If a later report shows v2 worse, switching back is the same two clicks.
+
+## ADR-022: A plain chat page on top of the API, development only (B-39)
+
+**Context.** With `curl` it is hard to see what the agent does: the reply and the trace are two separate JSON documents.
+
+**Decision.**
+- One HTML template with its own CSS and JavaScript at `/chat/`, no framework and no build step. It uses the public API and nothing else, so it shows exactly what any channel would get.
+- The page exists only with `DJANGO_DEBUG=true`. It is a tool for trying the agent, not a customer channel: it takes a tenant token, which a customer must never have.
+- The person pastes the token. It is kept in a variable and the input field, never in the page source, a URL, a cookie or browser storage.
+- Replies and traces go in as text, never as HTML. A Content-Security-Policy with a nonce is the second layer: no other script runs, and the page can only talk to its own server.
+- Every message has an `X-Request-ID`. If the answer is lost, sending the same text again reuses the id, so the agent and its write tools do not run twice.
+
+**Alternatives.**
+- A page behind the Django admin login that needs no token: more comfortable, but it needs a second way into the API next to the tenant token.
+- React or HTMX: more than one page with two forms needs.
+- Swagger UI alone: shows requests, not a dialogue with its trace.
+
+**Consequences.** The page has no automated browser test. Its server side is tested, and the behaviour was checked by hand in a browser: confirmation, hand-off, wrong token, lost answer, HTML in a message, narrow screen, dark theme.
