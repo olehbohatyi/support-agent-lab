@@ -310,6 +310,11 @@ The committed eval reports were made with Opus 5.5 and keep that name; they say 
 - The reset touches every tenant's meter readings, and nothing stops a run against a shared database except the README warning. A guard (refuse unless the database is a demo one) is the first thing to add outside a local setup.
 - `git_dirty` is `None` when git is unavailable (for example in a container), so "unknown" is not reported as "clean".
 
+**Revised in B-31: a run works on copies of the demo tenants.** The reset per case stays, but it touches only tenants that belong to the run (`eval-<run id>-<slug>`). The points above about resetting the demo data and touching every tenant no longer apply: the demo data stays unchanged, and runs can go in parallel in one database. Cases within one run are still sequential.
+- **Why tenants:** isolation per tenant already exists and is tested, so the evals need no second mechanism. A temporary database would hide the results from `compare_evals`; a rolled-back transaction would lose the traces.
+- **What is copied:** customers, contracts, invoices, articles and prompts v1/v2 come from the code. Provider, model and limits come from the demo tenant's config, and so does a prompt version that exists only in the database.
+- **Cost:** every run leaves up to two small tenants behind. They have no API token. They can't be deleted in the admin, because agent runs protect the config they used; a cleanup command would have to delete the runs first.
+
 ## ADR-013: LLM judge next to the checks, with a fixed rubric and a computed pass (B-11)
 
 **Context.** The deterministic checks (ADR-012) see tools, writes, hand-off and words in the reply. They can't see whether a reply states something that isn't true, sounds rude, or switches language. Those need judgement, but a judge is itself a model: noisy, biased and expensive.
