@@ -162,6 +162,15 @@ function bubble(role, content) {
 
 const seconds = (ms) => (ms / 1000).toFixed(1) + " s";
 
+// A write tool "succeeds" by asking for the confirmation: say so, or it looks as if it had run.
+function waits(toolResult) {
+  try {
+    return JSON.parse(toolResult.message.content).status === "awaiting_customer_confirmation";
+  } catch {
+    return false;
+  }
+}
+
 function step(s) {
   const p = s.payload;
   let title = s.kind;
@@ -177,7 +186,8 @@ function step(s) {
   } else if (s.kind === "tool_result") {
     title = "Tool result";
     failed = !p.ok;
-    info = p.name + (p.ok ? " ok" : " failed") + (p.replayed ? " (replayed)" : "");
+    info = p.name + (!p.ok ? " failed" : waits(p) ? " not executed, waits for a yes" : " ok")
+      + (p.replayed ? " (replayed)" : "");
   } else if (s.kind === "error") {
     title = "Error";
     failed = true;
@@ -200,6 +210,7 @@ function run(r) {
   return el("div", "run",
     el("div", "run-head", el("span", "", "Run " + r.id), el("span", "stop", r.stop_reason || "running")),
     el("div", "muted small", facts),
+    r.confirmation ? el("div", "small", "Confirm gate, note to the model: " + r.confirmation) : null,
     articles ? el("div", "muted small", "Articles given to the model: " + articles) : null,
     el("ol", "small", ...r.steps.map(step)));
 }

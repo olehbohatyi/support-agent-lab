@@ -72,6 +72,8 @@ def _run_out(run: AgentRun) -> dict[str, Any]:
         "latency_ms": run.latency_ms,
         "started_at": run.started_at,
         "kb_articles": _kb_articles(run),
+        # A confirmed write runs in code before the loop starts, so it is not among the steps.
+        "confirmation": run.context.get("confirmation"),
         "steps": [
             {"index": s.index, "kind": s.kind, "latency_ms": s.latency_ms, "payload": s.payload}
             for s in run.steps.all()  # prefetched
