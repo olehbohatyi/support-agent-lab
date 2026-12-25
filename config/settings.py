@@ -45,6 +45,8 @@ INSTALLED_APPS = [
     "django.contrib.staticfiles",
     "django.contrib.postgres",
     "rest_framework",
+    "drf_spectacular",
+    "drf_spectacular_sidecar",  # Swagger UI files, so the docs page loads nothing from a CDN
     "apps.tenants",
     "apps.knowledge",
     "apps.crm_mock",
@@ -114,6 +116,20 @@ REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": ["apps.tenants.auth.TenantTokenAuthentication"],
     "DEFAULT_PERMISSION_CLASSES": ["rest_framework.permissions.IsAuthenticated"],
     "UNAUTHENTICATED_USER": None,
+    "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
+}
+
+SPECTACULAR_SETTINGS = {
+    "TITLE": "support-agent-lab chat API",
+    "DESCRIPTION": "Start a conversation, send customer messages, read the dialogue with its trace. "
+    "Every request needs the tenant's token.",
+    "VERSION": "1.0.0",
+    "OAS_VERSION": "3.1.1",  # pydantic writes nullable fields the 3.1 way
+    "SCHEMA_PATH_PREFIX": "/api/v1",
+    "SERVE_INCLUDE_SCHEMA": False,
+    "SERVE_AUTHENTICATION": [],
+    "SWAGGER_UI_DIST": "SIDECAR",
+    "SWAGGER_UI_FAVICON_HREF": "SIDECAR",
 }
 
 # Per-tenant cap on chat messages (each can cost model tokens). DRF rate format: N/sec|min|hour|day.

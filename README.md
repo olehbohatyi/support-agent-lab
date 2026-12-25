@@ -101,6 +101,7 @@ confirmation step need a real one. Set `provider` of the tenant's active agent c
 **In the browser:** with the server running, open <http://localhost:8000/chat/>, paste a token from `issue_token`
 and pick a customer. The dialogue is on the left, the steps, tools, tokens and stop reason of every run on the
 right. The page exists only with `DJANGO_DEBUG=true`; the token stays in the open tab and a reload forgets it.
+The API itself can be tried in Swagger UI at <http://localhost:8000/api/docs/>, also development only.
 
 [docs/DEMO.md](docs/DEMO.md) is the full 3-minute walkthrough.
 

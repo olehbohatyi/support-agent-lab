@@ -2,6 +2,13 @@
 
 Base URL of the local server: `http://localhost:8000/api/v1`. The short tour is in the [README](../README.md#demo).
 
+With `DJANGO_DEBUG=true` the server also shows the full reference: Swagger UI at <http://localhost:8000/api/docs/>
+(press "Authorize" and paste a tenant token) and the OpenAPI 3.1 schema at `/api/schema/`. To get the schema as a file:
+
+```bash
+uv run python manage.py spectacular --file openapi.yaml
+```
+
 Every request carries the tenant's token: `Authorization: Bearer <token>`. Only a sha256 of the
 token is stored. Issue (or rotate) one with:
 

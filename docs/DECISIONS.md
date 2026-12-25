@@ -527,3 +527,22 @@ The committed eval reports were made with Opus 5.5 and keep that name; they say 
 - Swagger UI alone: shows requests, not a dialogue with its trace.
 
 **Consequences.** The page has no automated browser test. Its server side is tested, and the behaviour was checked by hand in a browser: confirmation, hand-off, wrong token, lost answer, HTML in a message, narrow screen, dark theme.
+
+## ADR-023: The OpenAPI schema comes from the models that build the responses (B-40)
+
+**Context.** The API was described only by hand in `docs/API.md`. Nothing checked that the text and the code agree.
+
+**Decision.**
+- Responses are pydantic models (`apps/conversations/schemas.py`). The views build their answers from them and `drf-spectacular` generates the schema from them, so there is one description of a response. The JSON did not change.
+- Error codes of the chat are an enum (`ErrorCode`), so the schema lists them all.
+- Request bodies stay DRF serializers: they already validate the input and give the field errors channels get.
+- `tests/test_api.py` uses a client that checks every response against the schema. A status code or a body that is not described fails the test. This also covers the errors DRF makes itself (401, 404, 429).
+- A test builds the schema with warnings as errors, so CI does too.
+- The schema and Swagger UI exist only with `DJANGO_DEBUG=true`, like the chat page. Swagger UI is served from the `drf-spectacular-sidecar` package, not from a CDN, because a tenant token is typed into that page.
+
+**Alternatives.**
+- DRF serializers for the output as well: the usual way, but the views built plain dictionaries, and the project uses pydantic for DTOs.
+- A schema written by hand or committed as a file: one more thing to keep in step.
+- django-ninja or FastAPI: pydantic from end to end, but it means rewriting a working API.
+
+**Consequences.** Two more runtime dependencies. OpenAPI 3.1 is needed because pydantic writes nullable fields that way; old client generators may only know 3.0.

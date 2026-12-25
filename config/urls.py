@@ -6,6 +6,7 @@ from django.views.decorators.http import require_GET
 
 from apps.conversations.api import ConversationDetailView, ConversationsView, MessagesView
 from apps.conversations.chat_page import chat_page
+from config.api_docs import schema_view, swagger_view
 
 
 @require_GET
@@ -27,6 +28,8 @@ urlpatterns = [
     path("admin/", admin.site.urls),
     path("health/", health, name="health"),
     path("chat/", chat_page, name="chat-page"),
+    path("api/schema/", schema_view, name="api-schema"),
+    path("api/docs/", swagger_view, name="api-docs"),
     path("api/v1/conversations", ConversationsView.as_view(), name="conversations"),
     path("api/v1/conversations/<int:conversation_id>", ConversationDetailView.as_view(), name="conversation"),
     path(
