@@ -66,3 +66,22 @@ jobs:
           uv run python manage.py validate_dataset evals/datasets/v1.jsonl --check-refs
           uv run python manage.py validate_dataset evals/datasets/v2.jsonl --check-refs
           uv run python manage.py run_evals --prompt v2
+
+  # The one-command start from the README: build the image, start both containers, ask for an answer.
+  docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: sed "s/^POSTGRES_PASSWORD=$/POSTGRES_PASSWORD=$(openssl rand -hex 16)/" .env.example > .env
+      - run: docker compose up -d --build --wait
+      - name: The app answers, is seeded, does not run as root and has no .env inside
+        run: |
+          curl -fsS localhost:8000/health/
+          docker compose exec -T app python manage.py issue_token stadtwerke-musterstadt > /dev/null
+          test "$(docker compose exec -T app id -u)" != 0
+          docker compose exec -T app test ! -e .env
+      - if: failure()
+        run: docker compose logs

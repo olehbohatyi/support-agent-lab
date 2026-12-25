@@ -1,0 +1,11 @@
+# Nothing goes in unless it is listed: a new file with secrets stays out by default.
+*
+!apps
+!config
+!kb
+!evals/datasets
+!evals/pii_names.txt
+!manage.py
+!pyproject.toml
+!uv.lock
+**/__pycache__

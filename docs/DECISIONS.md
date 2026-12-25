@@ -546,3 +546,22 @@ The committed eval reports were made with Opus 5.5 and keep that name; they say 
 - django-ninja or FastAPI: pydantic from end to end, but it means rewriting a working API.
 
 **Consequences.** Two more runtime dependencies. OpenAPI 3.1 is needed because pydantic writes nullable fields that way; old client generators may only know 3.0.
+
+## ADR-024: One development image, started by docker compose (B-41)
+
+**Context.** Trying the project needed Docker, uv and five commands. One command should be enough for someone who only wants to look.
+
+**Decision.**
+- `docker compose up` starts Postgres and the app. The app container migrates, seeds an empty database and starts Django's own server in debug mode, because the chat page and Swagger UI exist only there. The port is open only on this computer.
+- `seed_demo --if-empty` does nothing when there is any tenant. A plain `seed_demo` resets the demo data, which would undo admin edits on every start.
+- The image is built in two stages, so uv and its cache stay out. The packages come from `uv.lock`, without the development tools.
+- The app runs as a normal user, and the code belongs to root.
+- `.dockerignore` excludes everything and lists what goes in. A new file with a secret, or an imported dialogue, stays out unless someone adds it. Secrets come from `.env` when the container starts.
+- A CI job builds the image and starts it the way the README says.
+
+**Alternatives.**
+- gunicorn and WhiteNoise in a production image: there is no deployment, so nobody would test it, and it would look more ready than it is.
+- Migration and seeding in a separate one-time service: cleaner with several app containers, but there is one.
+- Mounting the source code for live reload: work on the code runs outside the container with uv, which is faster.
+
+**Consequences.** After a code change the image needs `--build`. The `claude` CLI is not in the image, so a tenant set to `claude_cli` works only outside the container.
