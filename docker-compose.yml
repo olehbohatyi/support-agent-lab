@@ -16,5 +16,34 @@ services:
       timeout: 3s
       retries: 20
 
+  # The whole project in one command. For work on the code start only `db` and run Django with uv.
+  app:
+    build: .
+    init: true # passes the stop signal on, so stopping does not take 10 seconds
+    env_file: .env
+    environment:
+      # Inside the compose network, whatever .env says for the host.
+      POSTGRES_HOST: db
+      POSTGRES_PORT: 5432
+    command:
+      - sh
+      - -c
+      - >-
+        python manage.py migrate --noinput
+        && python manage.py seed_demo --if-empty
+        && exec python manage.py runserver 0.0.0.0:8000 --noreload
+    ports:
+      # Only this computer: the server runs in debug mode.
+      - "127.0.0.1:${APP_PORT:-8000}:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://localhost:8000/health/')"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+      start_period: 60s
+
 volumes:
   pgdata:
