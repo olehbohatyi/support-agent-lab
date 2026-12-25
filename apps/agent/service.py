@@ -20,6 +20,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import timedelta
 from decimal import Decimal
+from enum import StrEnum
 
 from django.db import transaction
 from django.utils import timezone
@@ -64,32 +65,43 @@ NOT_FINISHED_REPLY: dict[Language, str] = {
 _HAND_OFF_ON = {Stop.MAX_STEPS: "agent_limit", Stop.BUDGET_EXCEEDED: "agent_limit", Stop.ERROR: "agent_error"}
 
 
+class ErrorCode(StrEnum):
+    """Part of the API contract: channels react to these."""
+
+    UNKNOWN_CUSTOMER = "unknown_customer"
+    CONVERSATION_NOT_OPEN = "conversation_not_open"
+    REQUEST_IN_PROGRESS = "request_in_progress"
+    AGENT_NOT_CONFIGURED = "agent_not_configured"
+    CONVERSATION_BUSY = "conversation_busy"
+    REQUEST_ID_REUSED = "request_id_reused"
+
+
 class ChatError(Exception):
-    code = "chat_error"
+    code: ErrorCode
 
 
 class UnknownCustomerError(ChatError):
-    code = "unknown_customer"
+    code = ErrorCode.UNKNOWN_CUSTOMER
 
 
 class ConversationNotOpenError(ChatError):
-    code = "conversation_not_open"
+    code = ErrorCode.CONVERSATION_NOT_OPEN
 
 
 class DuplicateRequestInProgressError(ChatError):
-    code = "request_in_progress"
+    code = ErrorCode.REQUEST_IN_PROGRESS
 
 
 class AgentNotConfiguredError(ChatError):
-    code = "agent_not_configured"
+    code = ErrorCode.AGENT_NOT_CONFIGURED
 
 
 class ConversationBusyError(ChatError):
-    code = "conversation_busy"
+    code = ErrorCode.CONVERSATION_BUSY
 
 
 class RequestIdReusedError(ChatError):
-    code = "request_id_reused"
+    code = ErrorCode.REQUEST_ID_REUSED
 
 
 @dataclass(frozen=True)

@@ -25,6 +25,7 @@ from apps.knowledge.models import KnowledgeDoc
 from apps.tenants.auth import hash_token, issue_token
 from apps.tenants.models import AgentConfig, Tenant
 from apps.tenants.seed import seed_demo
+from tests.openapi import DocumentedClient
 
 ALPHA = "stadtwerke-musterstadt"
 BETA = "beispiel-energie"
@@ -42,7 +43,7 @@ class Api:
 
 
 def _client(token: str | None = None) -> APIClient:
-    client = APIClient()
+    client = DocumentedClient()
     if token:
         client.credentials(HTTP_AUTHORIZATION=f"Bearer {token}")
     return client
@@ -113,7 +114,7 @@ def test_no_token_is_401(api: Api) -> None:
 
 @pytest.mark.parametrize("header", ["Bearer wrong", "Bearer", "Bearer a b", "Token abc"])
 def test_bad_credentials_are_401(api: Api, header: str) -> None:
-    client = APIClient()
+    client = DocumentedClient()
     client.credentials(HTTP_AUTHORIZATION=header)
     assert client.get("/api/v1/conversations/1").status_code == 401
 
