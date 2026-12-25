@@ -15,6 +15,14 @@ code, a knowledge base on Postgres full-text search, and an eval system that com
 > **Scope.** A personal project. All data is synthetic and nothing here ran in production. The code was
 > written with Claude Code and reviewed by me. See [Limits](#limits).
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/chat-dark.png">
+  <img src="docs/images/chat-light.png" alt="Chat page. Left, in German: the customer reports a meter reading, the agent asks for confirmation, the customer says yes, the change is saved. Right: the trace of both runs with model calls, tool calls, tokens and cost.">
+</picture>
+
+*A real dialogue with Claude Opus 5.6 on synthetic data. The customer reports a meter reading; nothing is written
+until they answer "Ja". On the right, the trace of both runs.*
+
 ## Architecture
 
 ```mermaid
@@ -89,16 +97,6 @@ confirmation step need a real one. Set `provider` of the tenant's active agent c
 
 - `anthropic`, with `ANTHROPIC_API_KEY` in `.env`;
 - `claude_cli`, which uses a locally installed and signed-in `claude` CLI, no key (development only).
-
-With a real model, a change waits for the customer's yes:
-
-```text
-> Mein Zähler zeigt heute 4711 kWh.
-< Soll ich den Zählerstand 4711 kWh vom 24.12.2026 für Vertrag SM-V-5001 übermitteln?
-  Bitte antworten Sie mit Ja oder Nein.                         (awaiting_confirmation)
-> Ja
-< Vielen Dank, Ihre Änderung ist gespeichert. [...]             (final_answer)
-```
 
 **In the browser:** with the server running, open <http://localhost:8000/chat/>, paste a token from `issue_token`
 and pick a customer. The dialogue is on the left, the steps, tools, tokens and stop reason of every run on the
