@@ -464,3 +464,21 @@ def test_a_run_stored_before_titles_were_recorded_still_loads(api: Api) -> None:
 
     trace = api.alpha.get(f"/api/v1/conversations/{conversation_id}").json()
     assert trace["runs"][0]["kb_articles"] == [{"title": None, "source_path": "abschlag.de.md"}]
+
+
+def test_the_trace_says_what_happened_to_a_pending_change(
+    api: Api, scripted: Callable[..., FakeProvider]
+) -> None:
+    """The confirmed write runs before the loop, so the steps alone would not show it."""
+    conversation_id = _start(api.alpha, api.alpha_customer)
+    today = timezone.localdate().isoformat()
+    reading = {"value_kwh": 4711, "read_on": today, "contract_number": "SM-V-5001"}
+    scripted(fake_tool_call("submit_meter_reading", reading))
+    assert _say(api.alpha, conversation_id, "4711 kWh").json()["stop_reason"] == "awaiting_confirmation"
+    scripted(fake_text("Gern."))
+    _say(api.alpha, conversation_id, "Ja")
+
+    asked, confirmed = api.alpha.get(f"/api/v1/conversations/{conversation_id}").json()["runs"]
+    assert asked["confirmation"] is None
+    assert "the change was made (submit_meter_reading)" in confirmed["confirmation"]
+    assert [step["kind"] for step in confirmed["steps"]] == ["llm_call"]

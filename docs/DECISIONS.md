@@ -192,6 +192,8 @@ The committed eval reports were made with Opus 5.5 and keep that name; they say 
 
 **Revised in B-26: no `closed` status.** Nothing ever set it, since the PRD has no way to close a conversation. A conversation ends when a person takes over. The status comes back together with the feature that needs it.
 
+**Revised in B-37: a run also returns `confirmation`.** A confirmed write runs in code before the loop, so it was in no step, and a reader of the trace could not see when the change was made. The API now returns the note that the confirm gate gives the model: made, failed, cancelled or expired.
+
 ## ADR-009: Knowledge base on Postgres FTS and a Context Builder (B-07)
 
 **Context.** The agent must answer FAQ questions from the tenant's own articles, in German and English, and the prompt must stay bounded however long the dialogue gets. The PRD rules out a vector DB in P0.

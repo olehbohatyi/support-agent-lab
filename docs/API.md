@@ -64,9 +64,12 @@ curl -s -X POST localhost:8000/api/v1/conversations/1/messages \
 curl -s localhost:8000/api/v1/conversations/1 -H "Authorization: Bearer $TOKEN"
 # 200 {"id": 1, "status": "open", "messages": [...],
 #      "runs": [{"stop_reason": "final_answer", "total_tokens": 42, "cost_usd": null,
-#                "kb_articles": [],
+#                "kb_articles": [], "confirmation": null,
 #                "steps": [{"index": 0, "kind": "llm_call", "latency_ms": 3, "payload": {...}}]}]}
 ```
+
+`confirmation` says what happened to a change that was waiting when the message came in: made, failed, cancelled or
+expired. It is the note the model gets. The change itself runs in code before the first step, so it is not in `steps`.
 
 ## Errors
 
