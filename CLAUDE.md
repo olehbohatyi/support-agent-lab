@@ -41,6 +41,7 @@ Oleh reviews every diff.
 
 ## Commands
 - `docker compose up -d db` — Postgres
+- `docker compose up -d --build --wait` — Postgres and the app in containers, migrated and seeded
 - `uv sync` — install
 - `uv run python manage.py migrate`
 - `uv run pytest`

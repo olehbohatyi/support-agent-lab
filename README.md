@@ -74,6 +74,22 @@ on the fake model (no API key needed) and prints a pass/fail line per case and t
 fake model most behaviour checks fail by design: it only repeats the customer, so this proves the pipeline,
 not the agent.
 
+### Only Docker
+
+To look at the project without installing Python or uv, start everything in containers. The first start builds
+the image, then migrates and seeds the database:
+
+```bash
+sed "s/^POSTGRES_PASSWORD=$/POSTGRES_PASSWORD=$(openssl rand -hex 16)/" .env.example > .env   # if there is no .env yet
+docker compose up -d --build --wait
+docker compose exec app python manage.py issue_token stadtwerke-musterstadt
+```
+
+Paste the token into <http://localhost:8000/chat/>. If port 8000 is taken, change `APP_PORT` in `.env`.
+`docker compose down` stops it and keeps the data. This is a development setup
+([ADR-024](docs/DECISIONS.md#adr-024-one-development-image-started-by-docker-compose-b-41)); the `claude_cli`
+provider does not work inside the container.
+
 ## Demo
 
 ```bash
