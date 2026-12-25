@@ -9,6 +9,7 @@ from datetime import date
 import pytest
 from django.apps import apps
 from django.conf import settings
+from django.core.management import call_command
 from django.db import IntegrityError, transaction
 from django.utils import timezone
 
@@ -226,3 +227,15 @@ def test_seeded_overdue_invoices_are_past_due() -> None:
         assert invoice.due_on < today
     for invoice in Invoice.objects.filter(status=Invoice.Status.OPEN):
         assert invoice.due_on >= today
+
+
+def test_seed_if_empty_fills_an_empty_database_and_then_changes_nothing(db: None) -> None:
+    """The container seeds on every start; that must not undo what was edited in between."""
+    call_command("seed_demo", if_empty=True)
+    config = AgentConfig.objects.get(tenant__slug="stadtwerke-musterstadt", is_active=True)
+    config.system_prompt = "edited in the admin"
+    config.save()
+
+    call_command("seed_demo", if_empty=True)
+    config.refresh_from_db()
+    assert config.system_prompt == "edited in the admin"
