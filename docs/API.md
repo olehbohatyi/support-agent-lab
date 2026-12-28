@@ -81,6 +81,28 @@ expired. It is the note the model gets. The change itself runs in code before th
 in place of the oldest messages, how many it replaces, and the tokens and cost of writing it (0 tokens when an earlier
 summary was reused). They are not part of the run's `total_tokens` and `cost_usd`.
 
+## When a person has the conversation
+
+```bash
+curl -s localhost:8000/api/v1/conversations/waiting -H "Authorization: Bearer $TOKEN"
+# 200 {"conversations": [{"id": 1, "customer_number": "SM-1001", "handoff_reason": "legal",
+#      "handoff_summary": "...", "waiting_since": "2026-12-28T21:40:00Z"}]}
+curl -s -X POST localhost:8000/api/v1/conversations/1/reply -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" -d '{"content": "Guten Tag, ich kümmere mich darum."}'
+# 201 {"conversation_id": 1, "status": "handed_off", "message": {"role": "human_agent", ...}, "replayed": false}
+curl -s -X POST localhost:8000/api/v1/conversations/1/give-back -H "Authorization: Bearer $TOKEN"
+# 200 {"id": 1, "status": "open", ...}
+```
+
+- After a hand-off the agent is silent. **A customer message is then stored for the operator and answered with `202`**
+  and the stored message instead of the agent's reply.
+- `waiting` lists the conversations that are with a person, the longest waiting customer first, at most 50.
+  `waiting_since` is `null` when the operator wrote last.
+- `reply` stores the operator's answer in the dialogue. Delivering it to the customer is the channel's job.
+- `give-back` works only when the operator wrote last. Otherwise the customer's question would stay unanswered, because
+  the agent reacts to new messages only. After it the agent sees the operator's replies, marked as a colleague's.
+- `X-Request-ID` protects both kinds of messages from being stored twice.
+
 ## Draft a reply for the operator
 
 ```bash
@@ -101,7 +123,7 @@ costs tokens again; drafts and messages share one rate limit.
 | 400 | invalid body, or `customer_number` not found for this tenant |
 | 401 | no token, malformed header, or unknown token |
 | 404 | the conversation does not exist **or belongs to another tenant** |
-| 409 | `conversation_not_open` (handed off), `conversation_busy` (another message is running), `request_in_progress` (same `X-Request-ID` still running), `request_id_reused` (same id, different message), `nothing_to_answer` (a draft before the first customer message) |
+| 409 | `conversation_busy` (another message is running), `request_in_progress` (same `X-Request-ID` still running), `request_id_reused` (same id, different message), `nothing_to_answer` (a draft before the first customer message), `not_handed_off` (the agent has the conversation), `customer_waiting` (give-back before the operator answered) |
 | 429 | the tenant's rate limit for messages and drafts is reached |
 | 502 | `draft_failed`: the model gave no complete draft |
 | 503 | the tenant has no active agent configuration |

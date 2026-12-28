@@ -48,8 +48,9 @@ flowchart LR
   customer and every query goes through `for_tenant(tenant)`.
 - **Safety lives in code, not in the prompt:** write tools wait for an explicit "yes" stored in the
   conversation state, some messages go to a person without the model, and the loop has hard limits.
-- **After a hand-off the model still helps, but only with words:** `POST …/suggest` drafts a reply for the human
-  operator. It has no tools, stores nothing and sends nothing.
+- **After a hand-off a person answers and can give the conversation back.** The agent stays silent until then, and
+  afterwards knows what the operator wrote. Meanwhile the model helps only with words: `POST …/suggest` drafts a
+  reply. It has no tools, stores nothing and sends nothing.
 - **The knowledge base is a folder of markdown files per tenant** (`<name>.de.md` / `<name>.en.md` in `kb/`),
   loaded with `manage.py load_kb` and searched with Postgres full-text search. The top 3 articles go into the
   prompt; the customer's language is preferred, but a clearly better match in the other one wins.
@@ -123,7 +124,8 @@ The provider is a field of the tenant's agent config, so the Django admin can al
 
 **In the browser:** with the server running, open <http://localhost:8000/chat/>, paste a token from `issue_token`
 and pick a customer. The dialogue is on the left, the steps, tools, tokens and stop reason of every run on the
-right. After a hand-off, "Draft a reply" shows what the model suggests to the operator. The page exists only with
+right. After a hand-off you can write as the operator, ask for a draft, and give the conversation back to the agent.
+"With a person" lists the conversations that wait for an operator. The page exists only with
 `DJANGO_DEBUG=true`; the token stays in the open tab and a reload forgets it.
 The API itself can be tried in Swagger UI at <http://localhost:8000/api/docs/>, also development only.
 
@@ -160,8 +162,8 @@ dialogue was used correctly in 3 of 3 attempts with it and in 0 of 3 without it.
 - **Synchronous and simple on purpose:** no streaming, no async views, no task queue, no vector database, no
   agent framework. Each is a deliberate cut, explained in [docs/DECISIONS.md](docs/DECISIONS.md)
   (ADR-005, ADR-009, ADR-016).
-- **Operators are not separate users.** The draft endpoint takes the same tenant token as the chat, and an operator's
-  reply is sent outside this project.
+- **Operators are not separate users.** They use the same tenant token as the chat, so the project does not record
+  who wrote a reply.
 - **Not production-hardened:** no deployment, no real channels (e-mail, WhatsApp, voice), no user accounts
   beyond the Django admin, no DSGVO review. Logs avoid personal data, but nobody has audited it.
 
@@ -169,7 +171,7 @@ dialogue was used correctly in 3 of 3 attempts with it and in 0 of 3 without it.
 
 | Path | What |
 |---|---|
-| `apps/agent/` | Context Builder, summary of long chats, guardrails, agent loop, trace, chat service, drafts for the operator |
+| `apps/agent/` | Context Builder, summary of long chats, guardrails, agent loop, trace, chat service, hand-over to a person, drafts for the operator |
 | `apps/agent/llm/` | `LLMProvider` interface; Anthropic, Claude CLI and fake providers; retries, pricing |
 | `apps/agent/tools/` | Tool registry, the 5 tools with pydantic argument schemas |
 | `apps/conversations/` | Conversation and Message models, the DRF API, the chat page |
@@ -182,7 +184,7 @@ dialogue was used correctly in 3 of 3 attempts with it and in 0 of 3 without it.
 
 ## Documentation
 
-- [Chat API](docs/API.md): endpoints, confirmation, idempotent retries, drafts, errors
+- [Chat API](docs/API.md): endpoints, confirmation, idempotent retries, operator replies, drafts, errors
 - [Evals](docs/EVALS.md): datasets, checks, LLM judge, comparing runs, PII scrubber
 - [Demo script](docs/DEMO.md): what to show, type and say in 3 minutes
 - [Decisions](docs/DECISIONS.md): one ADR per design decision
