@@ -9,7 +9,7 @@ from datetime import date
 import pytest
 from django.apps import apps
 from django.conf import settings
-from django.core.management import call_command
+from django.core.management import CommandError, call_command
 from django.db import IntegrityError, transaction
 from django.utils import timezone
 
@@ -17,7 +17,7 @@ from apps.conversations.models import Conversation, Message
 from apps.crm_mock.models import Contract, Customer, Invoice, MeterReading
 from apps.knowledge.models import KnowledgeDoc
 from apps.tenants.models import AgentConfig, Tenant, TenantMismatchError, TenantScopedModel
-from apps.tenants.seed import seed_demo
+from apps.tenants.seed import DEMO_TENANTS, seed_demo
 
 
 @dataclass
@@ -239,3 +239,26 @@ def test_seed_if_empty_fills_an_empty_database_and_then_changes_nothing(db: None
     call_command("seed_demo", if_empty=True)
     config.refresh_from_db()
     assert config.system_prompt == "edited in the admin"
+
+
+def test_seed_demo_switches_the_provider_only_when_asked(db: None) -> None:
+    other = Tenant.objects.create(slug="other", name="Other")
+    AgentConfig.objects.create(tenant=other, name="support", prompt_version="v1", is_active=True)
+
+    def active() -> set[tuple[str, str]]:
+        configs = AgentConfig.objects.filter(tenant__slug__in=DEMO_TENANTS, is_active=True)
+        return set(configs.values_list("provider", "model"))
+
+    call_command("seed_demo")
+    assert active() == {("fake", "")}
+    AgentConfig.objects.filter(is_active=True).update(model="some-model")
+    call_command("seed_demo", provider="claude_cli")
+    assert active() == {("claude_cli", "")}
+    call_command("seed_demo")
+    assert active() == {("claude_cli", "")}
+    assert AgentConfig.objects.get(tenant=other).provider == "fake"
+
+
+def test_seed_demo_refuses_a_provider_it_might_not_set(db: None) -> None:
+    with pytest.raises(CommandError):
+        call_command("seed_demo", "--if-empty", "--provider", "claude_cli")
