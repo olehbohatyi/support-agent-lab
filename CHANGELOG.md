@@ -25,7 +25,9 @@ personal project, not ready for production; see the [limits](README.md#limits).
 
 ### API and chat page
 
-- Conversations, messages, the trace of every run, and a draft reply for the operator after a hand-off.
+- Conversations, messages and the trace of every run.
+- After a hand-off: a list of waiting customers, replies by a person with an optional draft, and the way back to the
+  agent.
 - Tenant tokens, a rate limit, and safe repeats of the same request.
 - OpenAPI schema with Swagger UI, and a chat page that shows the trace next to the dialogue. Both pages are for
   development only.

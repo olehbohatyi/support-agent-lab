@@ -31,6 +31,7 @@ DB (ADR-002, ADR-009), why synchronous views (ADR-016).
 - [ADR-024: One development image, started by docker compose (B-41)](#adr-024-one-development-image-started-by-docker-compose-b-41)
 - [ADR-025: Drafts for the operator are one call without tools and are not stored (B-44)](#adr-025-drafts-for-the-operator-are-one-call-without-tools-and-are-not-stored-b-44)
 - [ADR-026: Old turns become a stored summary that is only data (B-45)](#adr-026-old-turns-become-a-stored-summary-that-is-only-data-b-45)
+- [ADR-027: A person answers in the same dialogue and gives it back (B-49)](#adr-027-a-person-answers-in-the-same-dialogue-and-gives-it-back-b-49)
 
 ## ADR-001: Latest stable toolchain (B-01)
 
@@ -618,3 +619,23 @@ The committed eval reports were made with Opus 5.5 and keep that name; they say 
 - The message that triggers a summary takes longer: 6 to 8 seconds in this check, and up to 30 seconds more when the provider hangs.
 - A summary loses detail, and a mistake in it stays in the later versions.
 - It holds personal data from the chat, so it has to be deleted together with the messages. It is on the same row as the conversation, so deleting the conversation removes it.
+
+## ADR-027: A person answers in the same dialogue and gives it back (B-49)
+
+**Context.** A hand-off was the end: the API refused further messages, and there was no place for the operator's answer. The agent could not continue either, although many hand-offs are about one question.
+
+**Decision.**
+- The operator's replies are messages of the same conversation, with their own role. The customer can keep writing; these messages are stored and answered with `202`. No model runs until the operator gives the conversation back.
+- **The agent sees the replies as its own side of the dialogue, marked as a colleague's.** Providers know only two speakers. Without the mark the agent would think it had made the promise itself; in the customer's role it would not trust it. A customer who writes the mark gains nothing: the text stays in the customer's role, and the system note about a colleague appears only when a stored reply exists.
+- **Giving back needs an answer first.** The agent reacts to new messages, so a customer who is still waiting would be forgotten.
+- A hand-off clears a pending change in every case, so a "yes" after the return cannot confirm something from before.
+- The time of the hand-off is stored and stays after the return. The waiting list sorts by the first unanswered message.
+
+**Alternatives.**
+- The agent answers the open question itself after the return: fewer steps, but the operator would trigger a reply they have not seen.
+- A separate ticket for the operator: closer to a real help desk, but the dialogue would be split in two.
+- Returning automatically after some time: the customer asked for a person, so only a person should end that.
+
+**Consequences.**
+- `409 conversation_not_open` no longer exists; a channel must handle `202`.
+- There are no operator accounts, so the project does not record who wrote a reply, and any holder of the tenant token can write one.
