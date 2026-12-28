@@ -78,6 +78,19 @@ curl -s localhost:8000/api/v1/conversations/1 -H "Authorization: Bearer $TOKEN"
 `confirmation` says what happened to a change that was waiting when the message came in: made, failed, cancelled or
 expired. It is the note the model gets. The change itself runs in code before the first step, so it is not in `steps`.
 
+## Draft a reply for the operator
+
+```bash
+curl -s -X POST localhost:8000/api/v1/conversations/1/suggest -H "Authorization: Bearer $TOKEN"
+# 200 {"conversation_id": 1, "draft": "Guten Tag, ...", "kb_articles": [...],
+#      "model": "claude-opus-5-6", "total_tokens": 2003, "cost_usd": "0.012345", "latency_ms": 4950}
+```
+
+After a hand-off a person answers. This writes a draft for them from the dialogue and the knowledge base. It works in
+every status, runs no tools, stores nothing and sends nothing to the customer. Points the model could not know are left
+as notes in `[square brackets]`, so a draft always needs a person to read it. A repeated call writes a new draft and
+costs tokens again; drafts and messages share one rate limit.
+
 ## Errors
 
 | Status | When |
@@ -85,6 +98,7 @@ expired. It is the note the model gets. The change itself runs in code before th
 | 400 | invalid body, or `customer_number` not found for this tenant |
 | 401 | no token, malformed header, or unknown token |
 | 404 | the conversation does not exist **or belongs to another tenant** |
-| 409 | `conversation_not_open` (handed off), `conversation_busy` (another message is running), `request_in_progress` (same `X-Request-ID` still running), `request_id_reused` (same id, different message) |
-| 429 | the tenant's message rate limit is reached |
+| 409 | `conversation_not_open` (handed off), `conversation_busy` (another message is running), `request_in_progress` (same `X-Request-ID` still running), `request_id_reused` (same id, different message), `nothing_to_answer` (a draft before the first customer message) |
+| 429 | the tenant's rate limit for messages and drafts is reached |
+| 502 | `draft_failed`: the model gave no complete draft |
 | 503 | the tenant has no active agent configuration |
