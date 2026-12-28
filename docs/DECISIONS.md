@@ -353,6 +353,7 @@ The committed eval reports were made with Opus 5.5 and keep that name; they say 
 **Consequences.**
 - One extra model call per case. Its tokens and cost are stored per case, apart from the agent's.
 - Scores are only as good as the judge. The README lists its limitations (length bias, self-preference, noise, attacker text). Calibration against manual ratings is P1.
+- **Calibrated in B-33:** on 10 replies rated by one person, the judge reached the same pass or fail in 7. The judge prompt stays as it is: changing it to fit 10 ratings would fit the noise. The judge still does not gate anything.
 - On the fake provider the judge can't produce a verdict (echo returns text), so tests script it. Real scores need a real judge model.
 
 ## ADR-014: Run comparison as a markdown report, regressions first; prompt v2 seeded inactive (B-12)
