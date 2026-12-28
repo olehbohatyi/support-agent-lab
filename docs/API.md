@@ -71,12 +71,15 @@ curl -s -X POST localhost:8000/api/v1/conversations/1/messages \
 curl -s localhost:8000/api/v1/conversations/1 -H "Authorization: Bearer $TOKEN"
 # 200 {"id": 1, "status": "open", "messages": [...],
 #      "runs": [{"stop_reason": "final_answer", "total_tokens": 42, "cost_usd": null,
-#                "kb_articles": [], "confirmation": null,
+#                "kb_articles": [], "confirmation": null, "summary": null,
 #                "steps": [{"index": 0, "kind": "llm_call", "latency_ms": 3, "payload": {...}}]}]}
 ```
 
 `confirmation` says what happened to a change that was waiting when the message came in: made, failed, cancelled or
 expired. It is the note the model gets. The change itself runs in code before the first step, so it is not in `steps`.
+`summary` is `null` while the whole dialogue fits into the model's context. In a longer one it is the text the model got
+in place of the oldest messages, how many it replaces, and the tokens and cost of writing it (0 tokens when an earlier
+summary was reused). They are not part of the run's `total_tokens` and `cost_usd`.
 
 ## Draft a reply for the operator
 
