@@ -28,9 +28,10 @@ personal project, not ready for production; see the [limits](README.md#limits).
 - Conversations, messages and the trace of every run.
 - After a hand-off: a list of waiting customers, replies by a person with an optional draft, and the way back to the
   agent.
+- Statistics per tenant: hand-offs, waiting times, stop reasons and model cost.
 - Tenant tokens, a rate limit, and safe repeats of the same request.
-- OpenAPI schema with Swagger UI, and a chat page that shows the trace next to the dialogue. Both pages are for
-  development only.
+- OpenAPI schema with Swagger UI, a chat page that shows the trace next to the dialogue, and a statistics page. All
+  three are for development only.
 
 ### Evals
 

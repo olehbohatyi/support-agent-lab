@@ -32,6 +32,7 @@ DB (ADR-002, ADR-009), why synchronous views (ADR-016).
 - [ADR-025: Drafts for the operator are one call without tools and are not stored (B-44)](#adr-025-drafts-for-the-operator-are-one-call-without-tools-and-are-not-stored-b-44)
 - [ADR-026: Old turns become a stored summary that is only data (B-45)](#adr-026-old-turns-become-a-stored-summary-that-is-only-data-b-45)
 - [ADR-027: A person answers in the same dialogue and gives it back (B-49)](#adr-027-a-person-answers-in-the-same-dialogue-and-gives-it-back-b-49)
+- [ADR-028: Statistics are computed on request (B-51)](#adr-028-statistics-are-computed-on-request-b-51)
 
 ## ADR-001: Latest stable toolchain (B-01)
 
@@ -639,3 +640,22 @@ The committed eval reports were made with Opus 5.5 and keep that name; they say 
 **Consequences.**
 - `409 conversation_not_open` no longer exists; a channel must handle `202`.
 - There are no operator accounts, so the project does not record who wrote a reply, and any holder of the tenant token can write one.
+
+## ADR-028: Statistics are computed on request (B-51)
+
+**Context.** The trace explains one conversation. It does not say how often the agent gives up, how long customers wait or what a month costs.
+
+**Decision.**
+- One endpoint computes the numbers with a few SQL aggregates over the stored conversations and runs. The page is one more client of the API, like the chat page.
+- **Unknown stays unknown.** Without any known price the cost is `null`; with some, the response also says how many runs are missing from the sum.
+- Medians and the 95th percentile come from Postgres. One very slow run would distort an average.
+- Eval runs need no filter: they work on tenants of their own (ADR-012), so tenant isolation already keeps them out.
+- The period is at most 90 days, which bounds the query and the chart.
+
+**Alternatives.**
+- Counters updated with every run: fast to read, but a second source of truth that can drift from the trace.
+- Metrics in Prometheus and Grafana: right for operating a service, too much for a project with one database.
+
+**Consequences.**
+- Every request scans the tenant's runs of the period. With a lot of traffic this needs an index on the start time or a daily summary table.
+- Drafts for the operator are not stored (ADR-025), so their cost is missing.
