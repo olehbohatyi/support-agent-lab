@@ -74,6 +74,8 @@ class ErrorCode(StrEnum):
     AGENT_NOT_CONFIGURED = "agent_not_configured"
     CONVERSATION_BUSY = "conversation_busy"
     REQUEST_ID_REUSED = "request_id_reused"
+    NOTHING_TO_ANSWER = "nothing_to_answer"
+    DRAFT_FAILED = "draft_failed"
 
 
 class ChatError(Exception):
@@ -134,6 +136,13 @@ def start_conversation(tenant: Tenant, customer_number: str | None) -> Conversat
     return Conversation.objects.create(tenant=tenant, customer=customer)
 
 
+def active_config(tenant: Tenant) -> AgentConfig:
+    config = AgentConfig.objects.for_tenant(tenant).filter(name=AGENT_NAME, is_active=True).first()
+    if config is None:
+        raise AgentNotConfiguredError("No active agent configuration for this tenant.")
+    return config
+
+
 def post_customer_message(
     tenant: Tenant,
     conversation: Conversation,
@@ -146,9 +155,7 @@ def post_customer_message(
     # The eval runner passes the config it tests (a prompt version, a provider); the API uses the
     # tenant's active one.
     if config is None:
-        config = AgentConfig.objects.for_tenant(tenant).filter(name=AGENT_NAME, is_active=True).first()
-    if config is None:
-        raise AgentNotConfiguredError("No active agent configuration for this tenant.")
+        config = active_config(tenant)
     if config.tenant_id != tenant.pk:
         raise AgentNotConfiguredError("The agent configuration belongs to another tenant.")
 

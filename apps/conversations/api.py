@@ -18,7 +18,7 @@ from rest_framework.response import Response
 from rest_framework.throttling import SimpleRateThrottle
 from rest_framework.views import APIView
 
-from apps.agent import service
+from apps.agent import drafts, service
 from apps.agent.models import AgentRun, AgentStep
 from apps.conversations.models import Conversation, Message
 from apps.conversations.schemas import (
@@ -26,6 +26,7 @@ from apps.conversations.schemas import (
     ConversationDetailOut,
     ConversationOut,
     DetailOut,
+    DraftOut,
     InvalidBodyOut,
     KbArticleOut,
     MessageOut,
@@ -176,8 +177,9 @@ class ConversationDetailView(APIView):
 
 
 class TenantMessageRateThrottle(SimpleRateThrottle):
-    """Each message can cost model tokens: cap them per tenant (AGENT_MESSAGE_RATE, e.g. 30/min).
+    """Each message or draft can cost model tokens: cap them per tenant (AGENT_MESSAGE_RATE, e.g. 30/min).
 
+    Both share one counter, because both spend the same money.
     Counts live in Django's cache (per process with the default local-memory cache).
     """
 
@@ -262,3 +264,47 @@ class MessagesView(APIView):
             # A replay returns what the first request returned, but says so.
             status=status.HTTP_200_OK if result.replayed else status.HTTP_201_CREATED,
         )
+
+
+class SuggestView(APIView):
+    throttle_classes = [TenantMessageRateThrottle]
+
+    @extend_schema(
+        summary="Draft a reply for the human operator",
+        description="Writes a draft from the dialogue and the knowledge base. It works in every status, also "
+        "after a hand-off. It runs no tools, stores nothing and sends nothing to the customer.",
+        request=None,
+        responses={
+            200: OpenApiResponse(DraftOut, "The draft."),
+            401: _NO_TOKEN,
+            404: _NOT_FOUND,
+            409: OpenApiResponse(ChatErrorOut, "`nothing_to_answer`: the customer has not written yet."),
+            429: OpenApiResponse(DetailOut, "The tenant's rate limit, shared with messages, is reached."),
+            502: OpenApiResponse(ChatErrorOut, "`draft_failed`: the model gave no complete draft. Retry."),
+            503: OpenApiResponse(ChatErrorOut, "`agent_not_configured`: the tenant has no active agent."),
+        },
+    )
+    def post(self, request: Request, conversation_id: int) -> Response:
+        conversation = _get_conversation(request, conversation_id)
+        try:
+            draft = drafts.draft_reply(
+                _tenant(request),
+                conversation,
+                request_id=request.request_id,  # type: ignore[attr-defined]  # set by the middleware
+            )
+        except drafts.NothingToAnswerError as error:
+            return _error(error, status.HTTP_409_CONFLICT)
+        except drafts.DraftFailedError as error:
+            return _error(error, status.HTTP_502_BAD_GATEWAY)
+        except service.AgentNotConfiguredError as error:
+            return _error(error, status.HTTP_503_SERVICE_UNAVAILABLE)
+        body = DraftOut(
+            conversation_id=conversation.pk,
+            draft=draft.text,
+            kb_articles=[KbArticleOut(title=h.title, source_path=h.source_path) for h in draft.kb_hits],
+            model=draft.model,
+            total_tokens=draft.total_tokens,
+            cost_usd=str(draft.cost_usd) if draft.cost_usd is not None else None,
+            latency_ms=draft.latency_ms,
+        )
+        return Response(body.model_dump())
