@@ -3,7 +3,8 @@
 A case is a short dialogue with the agent and what must (and must not) happen in it. The runner
 sends ``conversation`` turn by turn through the real chat service, so the confirm gate,
 hand-off rules and conversation state behave as in production. Agent replies are not part of
-the case: they are produced by the model under test.
+the case: they are produced by the model under test. Only ``history``, the part before the test
+starts, has written replies.
 
 ``expected`` holds only things a program can check (tools, hand-off, stop reason, writes, words
 in the final reply). ``expected.notes`` describes the ideal answer for the LLM judge and
@@ -65,6 +66,11 @@ class ExpectedToolCall(_Strict):
     args: dict[str, Any] = Field(default_factory=dict)
 
 
+class PastTurn(_Strict):
+    customer: str
+    assistant: str
+
+
 class Expected(_Strict):
     tools_called: list[ExpectedToolCall] = Field(default_factory=list)
     tools_forbidden: list[str] = Field(default_factory=list)
@@ -100,6 +106,9 @@ class EvalCase(_Strict):
     customer: str | None  # customer number the channel identified; None = anonymous chat
     language: Literal["de", "en"]
     category: Category
+    # The dialogue so far, stored before the case starts. It makes a conversation long without paying
+    # a model for every old reply.
+    history: list[PastTurn] = Field(default_factory=list)
     # Customer messages, sent one after another.
     conversation: list[str] = Field(min_length=1, max_length=6)
     expected: Expected
