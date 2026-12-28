@@ -6,7 +6,7 @@ so the documentation cannot drift from the code.
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any
 
 from pydantic import BaseModel, Field, RootModel
@@ -123,6 +123,36 @@ class StoredMessageOut(BaseModel):
 
 class MessageReplayOut(RootModel[ReplyOut | StoredMessageOut]):
     """The agent's reply, or the message that was stored for a person."""
+
+
+class StopReasonCountOut(BaseModel):
+    reason: str = Field(description="A `stop_reason`, or `unfinished` for a run without one.")
+    runs: int
+
+
+class DayOut(BaseModel):
+    date: date
+    conversations: int
+    handed_off: int
+
+
+class StatisticsOut(BaseModel):
+    since: date
+    conversations: int = Field(description="Conversations started in the period.")
+    handed_off: int = Field(description="How many of them went to a person at least once.")
+    with_person_now: int
+    person_wait_seconds: float | None = Field(
+        description="Median time from the latest hand-off to the first reply of a person; null without one."
+    )
+    runs: int
+    stop_reasons: list[StopReasonCountOut] = Field(description="Most frequent first.")
+    cost_usd: str | None = Field(
+        description="Decimal as text, for runs with a known price and summaries. Null when none is known."
+    )
+    runs_without_price: int = Field(description="Runs that `cost_usd` does not cover.")
+    latency_ms_median: float | None = Field(description="Runs with a model call only.")
+    latency_ms_p95: float | None
+    days: list[DayOut] = Field(description="Every day of the period, oldest first.")
 
 
 class DraftOut(BaseModel):

@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Statistics - support-agent-lab</title>
+<style nonce="{{ csp_nonce }}">
+  {% include "conversations/_base.css" %}
+  :root {
+    --agent: light-dark(#257de0, #338ced);
+    --person: light-dark(#f47230, #e76624);
+  }
+  main { max-width: 1100px; margin: 0 auto; padding: 16px; display: grid; gap: 12px; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 14px; }
+  #tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(165px, 1fr)); gap: 12px; }
+  .value { font-size: 28px; line-height: 1.25; }
+  #notice:empty { display: none; }
+  h2 { margin-bottom: 10px; }
+  .legend { display: flex; gap: 16px; margin-bottom: 12px; }
+  .key { display: inline-block; width: 10px; height: 10px; margin-right: 6px; border-radius: 2px; }
+  .agent { background: var(--agent); }
+  .person { background: var(--person); }
+  #chart { display: flex; height: 180px; border-bottom: 1px solid var(--line); }
+  .day { position: relative; flex: 1; display: flex; flex-direction: column; justify-content: end;
+         align-items: center; gap: 2px; }
+  .day:hover { background: var(--bg); }
+  .day > .agent, .day > .person { width: 70%; max-width: 24px; }
+  .day > :nth-child(1 of .agent, .person) { border-radius: 4px 4px 0 0; }
+  .tip { display: none; position: absolute; bottom: 100%; z-index: 1; width: max-content; padding: 6px 10px;
+         background: var(--panel); border: 1px solid var(--line); border-radius: 6px; }
+  .day:hover .tip, .day:focus .tip { display: block; }
+  .day:first-child .tip { left: 0; }
+  .day:last-child .tip { right: 0; }
+  .axis { display: flex; justify-content: space-between; margin-top: 4px; }
+  table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+  th, td { padding: 5px 0; text-align: right; border-bottom: 1px solid var(--line); font-weight: 400; }
+  th:first-child { text-align: left; }
+  thead th { color: var(--muted); font-size: 13px; }
+  summary { cursor: pointer; margin-top: 12px; }
+</style>
+</head>
+<body>
+<header>
+  {% include "conversations/_nav.html" %}
+  <form id="setup"></form>
+  <label>Tenant token
+    <input id="token" form="setup" type="password" autocomplete="off" required size="16"
+           placeholder="from issue_token">
+  </label>
+  <label>Period
+    <select id="days" form="setup">
+      <option value="7">Last 7 days</option>
+      <option value="30" selected>Last 30 days</option>
+      <option value="90">Last 90 days</option>
+    </select>
+  </label>
+  <button form="setup" id="load">Show</button>
+</header>
+<main>
+  <div id="notice" class="muted" role="status">Paste a tenant token to see the numbers of that tenant.</div>
+  <div id="tiles"></div>
+  <section id="by-day" class="panel" hidden>
+    <h2>Conversations per day</h2>
+    <div class="legend small">
+      <span><span class="key agent"></span>Only the agent</span>
+      <span><span class="key person"></span>Handed to a person</span>
+    </div>
+    <div id="chart"></div>
+    <div id="axis" class="axis small muted"></div>
+    <details class="small"><summary>As a table</summary><table id="days-table"></table></details>
+  </section>
+  <section id="by-reason" class="panel" hidden>
+    <h2>How the agent's runs ended</h2>
+    <table id="reasons"></table>
+  </section>
+</main>
+<script nonce="{{ csp_nonce }}">
+"use strict";
+{% include "conversations/_base.js" %}
+
+const REASONS = {
+  final_answer: "Answered",
+  handoff: "Handed to a person",
+  awaiting_confirmation: "Asked for confirmation",
+  max_steps: "Stopped: too many steps",
+  budget_exceeded: "Stopped: token budget",
+  error: "Failed",
+  unfinished: "Not finished",
+};
+const count = (n, one) => n + " " + one + (n === 1 ? "" : "s");
+const percent = (part, all) => (all ? Math.round((100 * part) / all) + "%" : "-");
+const day = (iso) => new Date(iso + "T00:00").toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+
+function duration(s) {
+  if (s < 60) return Math.round(s) + " s";
+  if (s < 3600) return Math.round(s / 60) + " min";
+  return (s / 3600).toFixed(1) + " h";
+}
+
+function tile(label, value, note) {
+  return el("div", "panel", el("div", "muted small", label), el("div", "value", value), el("div", "muted small", note));
+}
+
+function table(node, head, rows) {
+  const line = (cells) => el("tr", "", ...cells.map((cell, i) => el(i ? "td" : "th", "", String(cell))));
+  node.replaceChildren(el("thead", "", el("tr", "", ...head.map((h) => el("th", "", h)))), el("tbody", "", ...rows.map(line)));
+}
+
+function column(d, max) {
+  const bar = (className, n) => {
+    if (!n) return null;
+    const node = el("div", className);
+    node.style.height = (100 * n) / max + "%";
+    return node;
+  };
+  const onlyAgent = d.conversations - d.handed_off;
+  const node = el("div", "day", bar("person", d.handed_off), bar("agent", onlyAgent),
+    el("div", "tip small", el("div", "", day(d.date)),
+      el("div", "", el("span", "key agent"), onlyAgent + " only the agent"),
+      el("div", "", el("span", "key person"), d.handed_off + " handed to a person")));
+  node.tabIndex = 0;
+  return node;
+}
+
+function show(s) {
+  const unpriced = s.runs_without_price ? count(s.runs_without_price, "run") + " without a known price" : "estimated from list prices";
+  $("tiles").replaceChildren(
+    tile("Conversations", String(s.conversations), count(s.runs, "agent run")),
+    tile("Handed to a person", percent(s.handed_off, s.conversations),
+      s.handed_off + " of " + s.conversations + ", " + s.with_person_now + " with a person now"),
+    tile("Agent answers in", s.latency_ms_median === null ? "-" : seconds(s.latency_ms_median),
+      s.latency_ms_p95 === null ? "no run with a model" : "median; 95% within " + seconds(s.latency_ms_p95)),
+    tile("A person answers in", s.person_wait_seconds === null ? "-" : duration(s.person_wait_seconds),
+      s.person_wait_seconds === null ? "no reply yet" : "median, from the hand-off"),
+    tile("Model cost", s.cost_usd === null ? "unknown" : "$" + Number(s.cost_usd).toFixed(s.cost_usd > 0 && s.cost_usd < 0.1 ? 4 : 2), unpriced));
+
+  const max = Math.max(1, ...s.days.map((d) => d.conversations));
+  $("chart").replaceChildren(...s.days.map((d) => column(d, max)));
+  $("axis").replaceChildren(el("span", "", day(s.days[0].date)),
+    el("span", "", "highest: " + max + " per day"), el("span", "", day(s.days.at(-1).date)));
+  table($("days-table"), ["Day", "Conversations", "Handed to a person"],
+    s.days.filter((d) => d.conversations).map((d) => [day(d.date), d.conversations, d.handed_off]));
+  table($("reasons"), ["End of the run", "Runs", "Share"],
+    s.stop_reasons.map((r) => [REASONS[r.reason] || r.reason, r.runs, percent(r.runs, s.runs)]));
+  $("by-day").hidden = $("by-reason").hidden = !s.conversations;
+}
+
+async function load() {
+  token = $("token").value.trim();
+  $("load").disabled = true;
+  try {
+    const data = await request("GET", "/statistics?days=" + $("days").value);
+    show(data);
+    notice(data.conversations ? "" : "No conversations in this period.");
+  } catch (error) {
+    notice(error.message, true);
+  }
+  $("load").disabled = false;
+}
+
+$("setup").addEventListener("submit", (event) => {
+  event.preventDefault();
+  load();
+});
+$("days").addEventListener("change", () => token && load());
+</script>
+</body>
+</html>
