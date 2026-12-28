@@ -48,6 +48,8 @@ flowchart LR
   customer and every query goes through `for_tenant(tenant)`.
 - **Safety lives in code, not in the prompt:** write tools wait for an explicit "yes" stored in the
   conversation state, some messages go to a person without the model, and the loop has hard limits.
+- **After a hand-off the model still helps, but only with words:** `POST …/suggest` drafts a reply for the human
+  operator. It has no tools, stores nothing and sends nothing.
 - **The knowledge base is a folder of markdown files per tenant** (`<name>.de.md` / `<name>.en.md` in `kb/`),
   loaded with `manage.py load_kb` and searched with Postgres full-text search. The top 3 articles go into the
   prompt; the customer's language is preferred, but a clearly better match in the other one wins.
@@ -116,7 +118,7 @@ confirmation step need a real one. Set `provider` of the tenant's active agent c
 
 **In the browser:** with the server running, open <http://localhost:8000/chat/>, paste a token from `issue_token`
 and pick a customer. The dialogue is on the left, the steps, tools, tokens and stop reason of every run on the
-right. The page exists only with `DJANGO_DEBUG=true`; the token stays in the open tab and a reload forgets it.
+right. After a hand-off, "Draft a reply" shows what the model suggests to the operator. The page exists only with `DJANGO_DEBUG=true`; the token stays in the open tab and a reload forgets it.
 The API itself can be tried in Swagger UI at <http://localhost:8000/api/docs/>, also development only.
 
 [docs/DEMO.md](docs/DEMO.md) is the full 3-minute walkthrough.
@@ -149,6 +151,8 @@ separate the two prompts. How the evals work: [docs/EVALS.md](docs/EVALS.md).
 - **Synchronous and simple on purpose:** no streaming, no async views, no task queue, no vector database, no
   agent framework. Each is a deliberate cut, explained in [docs/DECISIONS.md](docs/DECISIONS.md)
   (ADR-005, ADR-009, ADR-016).
+- **Operators are not separate users.** The draft endpoint takes the same tenant token as the chat, and an operator's
+  reply is sent outside this project.
 - **Not production-hardened:** no deployment, no real channels (e-mail, WhatsApp, voice), no user accounts
   beyond the Django admin, no DSGVO review. Logs avoid personal data, but nobody has audited it.
 
@@ -156,7 +160,7 @@ separate the two prompts. How the evals work: [docs/EVALS.md](docs/EVALS.md).
 
 | Path | What |
 |---|---|
-| `apps/agent/` | Context Builder, guardrails, agent loop, trace, chat service |
+| `apps/agent/` | Context Builder, guardrails, agent loop, trace, chat service, drafts for the operator |
 | `apps/agent/llm/` | `LLMProvider` interface; Anthropic, Claude CLI and fake providers; retries, pricing |
 | `apps/agent/tools/` | Tool registry, the 5 tools with pydantic argument schemas |
 | `apps/conversations/` | Conversation and Message models, the DRF API, the chat page |
@@ -169,7 +173,7 @@ separate the two prompts. How the evals work: [docs/EVALS.md](docs/EVALS.md).
 
 ## Documentation
 
-- [Chat API](docs/API.md): endpoints, confirmation, idempotent retries, errors
+- [Chat API](docs/API.md): endpoints, confirmation, idempotent retries, drafts, errors
 - [Evals](docs/EVALS.md): datasets, checks, LLM judge, comparing runs, PII scrubber
 - [Demo script](docs/DEMO.md): what to show, type and say in 3 minutes
 - [Decisions](docs/DECISIONS.md): one ADR per design decision

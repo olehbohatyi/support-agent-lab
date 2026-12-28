@@ -568,3 +568,22 @@ The committed eval reports were made with Opus 5.5 and keep that name; they say 
 - Mounting the source code for live reload: work on the code runs outside the container with uv, which is faster.
 
 **Consequences.** After a code change the image needs `--build`. The `claude` CLI is not in the image, so a tenant set to `claude_cli` works only outside the container.
+
+## ADR-025: Drafts for the operator are one call without tools and are not stored (B-44)
+
+**Context.** After a hand-off a person answers the customer. The model can save them time, but this is the moment when the automatic side has already given up, so it must not act.
+
+**Decision.**
+- `POST /conversations/{id}/suggest` makes one model call with an empty tool list. There is no code path from a draft to a change of data.
+- The draft is not an agent run and is not saved. A run means "what the customer was told", and repeated requests, evals and the trace rely on that. Tokens and cost are in the response, tokens also in the log.
+- The dialogue goes in as escaped, quoted data inside one user message. A chat that ends with our own hand-off text would ask the model to continue its own turn, and a customer could imitate another speaker.
+- The draft has its own fixed prompt. The tenant's agent prompt describes tools and hand-offs, which do not exist here.
+- The knowledge base is searched with the last three customer messages, because the newest is often only "I want a person".
+- A refusal, an empty text or a cut-off text is a `502`, never half a draft.
+
+**Alternatives.**
+- Reusing the agent loop with no tools: it would store a run, count steps and could hand off, none of which fits.
+- Storing drafts to compare them with what was sent: useful for measuring quality, but operators do not reply through this project.
+- Letting the draft read contracts through the read-only tools: better drafts, but more to secure. The operator has the CRM open anyway.
+
+**Consequences.** The tenant's own tone and rules do not reach the draft. Its quality was checked by hand on a few dialogues, not by the eval dataset. The operator uses the tenant token, because the project has no operator accounts.
