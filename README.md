@@ -127,6 +127,8 @@ and pick a customer. The dialogue is on the left, the steps, tools, tokens and s
 right. After a hand-off you can write as the operator, ask for a draft, and give the conversation back to the agent.
 "With a person" lists the conversations that wait for an operator. The page exists only with
 `DJANGO_DEBUG=true`; the token stays in the open tab and a reload forgets it.
+<http://localhost:8000/statistics/> shows one tenant's numbers: conversations, the share handed to a person, waiting
+times, how runs ended and what the model cost. Eval runs are not in them.
 The API itself can be tried in Swagger UI at <http://localhost:8000/api/docs/>, also development only.
 
 [docs/DEMO.md](docs/DEMO.md) is the full 3-minute walkthrough.
@@ -171,10 +173,10 @@ dialogue was used correctly in 3 of 3 attempts with it and in 0 of 3 without it.
 
 | Path | What |
 |---|---|
-| `apps/agent/` | Context Builder, summary of long chats, guardrails, agent loop, trace, chat service, hand-over to a person, drafts for the operator |
+| `apps/agent/` | Context Builder, summary of long chats, guardrails, agent loop, trace, chat service, hand-over to a person, drafts for the operator, statistics |
 | `apps/agent/llm/` | `LLMProvider` interface; Anthropic, Claude CLI and fake providers; retries, pricing |
 | `apps/agent/tools/` | Tool registry, the 5 tools with pydantic argument schemas |
-| `apps/conversations/` | Conversation and Message models, the DRF API, the chat page |
+| `apps/conversations/` | Conversation and Message models, the DRF API, the chat and statistics pages |
 | `apps/crm_mock/` | Customers, contracts, meter readings, invoices |
 | `apps/evals/` | Dataset schema, runner, checks, judge, comparison, PII scrubber |
 | `apps/knowledge/` | FAQ articles, Postgres full-text search, `load_kb` |
@@ -184,7 +186,7 @@ dialogue was used correctly in 3 of 3 attempts with it and in 0 of 3 without it.
 
 ## Documentation
 
-- [Chat API](docs/API.md): endpoints, confirmation, idempotent retries, operator replies, drafts, errors
+- [Chat API](docs/API.md): endpoints, confirmation, idempotent retries, operator replies, drafts, statistics, errors
 - [Evals](docs/EVALS.md): datasets, checks, LLM judge, comparing runs, PII scrubber
 - [Demo script](docs/DEMO.md): what to show, type and say in 3 minutes
 - [Decisions](docs/DECISIONS.md): one ADR per design decision

@@ -116,6 +116,22 @@ every status, runs no tools, stores nothing and sends nothing to the customer. P
 as notes in `[square brackets]`, so a draft always needs a person to read it. A repeated call writes a new draft and
 costs tokens again; drafts and messages share one rate limit.
 
+## Statistics
+
+```bash
+curl -s "localhost:8000/api/v1/statistics?days=7" -H "Authorization: Bearer $TOKEN"
+# 200 {"since": "2026-12-22", "conversations": 12, "handed_off": 3, "person_wait_seconds": 540.0, "runs": 31,
+#      "stop_reasons": [{"reason": "final_answer", "runs": 22}, ...], "cost_usd": "0.412300",
+#      "runs_without_price": 0, "latency_ms_median": 7200.0, "latency_ms_p95": 14100.0, "days": [...]}
+```
+
+- `days` is 1 to 90 calendar days, today included (default 30). The numbers cover this tenant only; eval runs have
+  tenants of their own and are never included.
+- **An unknown cost is not zero.** `cost_usd` is `null` when no run has a known price, and `runs_without_price` says how
+  many runs the sum leaves out. Drafts for the operator are not stored, so their cost is not included.
+- Times are medians. `latency_ms_*` skips runs without a model call. `person_wait_seconds` counts from the latest
+  hand-off to the first reply of a person and skips customers who still wait.
+
 ## Errors
 
 | Status | When |
