@@ -123,7 +123,8 @@ The provider is a field of the tenant's agent config, so the Django admin can al
 
 **In the browser:** with the server running, open <http://localhost:8000/chat/>, paste a token from `issue_token`
 and pick a customer. The dialogue is on the left, the steps, tools, tokens and stop reason of every run on the
-right. After a hand-off, "Draft a reply" shows what the model suggests to the operator. The page exists only with `DJANGO_DEBUG=true`; the token stays in the open tab and a reload forgets it.
+right. After a hand-off, "Draft a reply" shows what the model suggests to the operator. The page exists only with
+`DJANGO_DEBUG=true`; the token stays in the open tab and a reload forgets it.
 The API itself can be tried in Swagger UI at <http://localhost:8000/api/docs/>, also development only.
 
 [docs/DEMO.md](docs/DEMO.md) is the full 3-minute walkthrough.
@@ -144,7 +145,10 @@ Prompt v1 (three sentences) against prompt v2 (explicit rules) on Claude Opus 5.
 **There is no proof that v2 is better, only a hint:** more than half of the judge's gap on the basic cases comes
 from two cases. v2 is active because it is no worse on any check and spells out its rules
 ([ADR-021](docs/DECISIONS.md#adr-021-prompt-v2-is-the-active-one-b-35)). Both datasets are now too easy to
-separate the two prompts. How the evals work: [docs/EVALS.md](docs/EVALS.md).
+separate the two prompts.
+
+**Long chats:** the summary of old messages does make a difference. A meter reading given at the start of a long
+dialogue was used correctly in 3 of 3 attempts with it and in 0 of 3 without it. How the evals work: [docs/EVALS.md](docs/EVALS.md).
 
 ## Limits
 
@@ -182,6 +186,7 @@ separate the two prompts. How the evals work: [docs/EVALS.md](docs/EVALS.md).
 - [Evals](docs/EVALS.md): datasets, checks, LLM judge, comparing runs, PII scrubber
 - [Demo script](docs/DEMO.md): what to show, type and say in 3 minutes
 - [Decisions](docs/DECISIONS.md): one ADR per design decision
+- [Changelog](CHANGELOG.md): what is in each version
 - [Learning notes](docs/LEARNING.md) (in Russian): what was built in each step and why
 
 ## Development
