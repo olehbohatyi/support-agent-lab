@@ -10,10 +10,11 @@ from apps.conversations.api import (
     GiveBackView,
     MessagesView,
     OperatorReplyView,
+    StatisticsView,
     SuggestView,
     WaitingView,
 )
-from apps.conversations.chat_page import chat_page
+from apps.conversations.pages import chat_page, statistics_page
 from config.api_docs import schema_view, swagger_view
 
 
@@ -36,8 +37,10 @@ urlpatterns = [
     path("admin/", admin.site.urls),
     path("health/", health, name="health"),
     path("chat/", chat_page, name="chat-page"),
+    path("statistics/", statistics_page, name="statistics-page"),
     path("api/schema/", schema_view, name="api-schema"),
     path("api/docs/", swagger_view, name="api-docs"),
+    path("api/v1/statistics", StatisticsView.as_view(), name="statistics"),
     path("api/v1/conversations", ConversationsView.as_view(), name="conversations"),
     path("api/v1/conversations/waiting", WaitingView.as_view(), name="conversations-waiting"),
     path("api/v1/conversations/<int:conversation_id>", ConversationDetailView.as_view(), name="conversation"),

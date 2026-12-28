@@ -1,0 +1,5 @@
+<h1>support-agent-lab</h1>
+  <nav>
+    <a href="{% url 'chat-page' %}"{% if page == "chat" %} aria-current="page"{% endif %}>Chat</a>
+    <a href="{% url 'statistics-page' %}"{% if page == "statistics" %} aria-current="page"{% endif %}>Statistics</a>
+  </nav>

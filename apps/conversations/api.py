@@ -6,6 +6,7 @@ Every lookup goes through ``for_tenant(request.auth)``: a conversation of anothe
 
 from __future__ import annotations
 
+from dataclasses import asdict
 from typing import Any, cast
 
 from django.conf import settings
@@ -18,7 +19,7 @@ from rest_framework.response import Response
 from rest_framework.throttling import SimpleRateThrottle
 from rest_framework.views import APIView
 
-from apps.agent import drafts, handover, service
+from apps.agent import drafts, handover, service, stats
 from apps.agent.models import AgentRun, AgentStep
 from apps.conversations.models import Conversation, Message
 from apps.conversations.schemas import (
@@ -36,6 +37,7 @@ from apps.conversations.schemas import (
     ReplyOut,
     RunOut,
     StartErrorOut,
+    StatisticsOut,
     StepOut,
     StoredMessageOut,
     SummaryOut,
@@ -426,3 +428,31 @@ class GiveBackView(APIView):
         except service.ChatError as error:
             return _error(error, status.HTTP_409_CONFLICT)
         return Response(ConversationOut(**_conversation_fields(conversation)).model_dump())
+
+
+class PeriodIn(serializers.Serializer[Any]):
+    days = serializers.IntegerField(min_value=1, max_value=90, default=30, help_text="Today included.")
+
+
+class StatisticsView(APIView):
+    @extend_schema(
+        summary="Statistics of the tenant's conversations and agent runs",
+        parameters=[PeriodIn],
+        responses={
+            200: OpenApiResponse(StatisticsOut, "The numbers of this tenant only."),
+            400: OpenApiResponse(InvalidBodyOut, "`days` is not a number from 1 to 90."),
+            401: _NO_TOKEN,
+        },
+    )
+    def get(self, request: Request) -> Response:
+        period = PeriodIn(data=request.query_params)
+        period.is_valid(raise_exception=True)
+        numbers = stats.statistics(_tenant(request), days=period.validated_data["days"])
+        body = StatisticsOut.model_validate(
+            asdict(numbers)
+            | {
+                "stop_reasons": [{"reason": r, "runs": n} for r, n in numbers.stop_reasons.items()],
+                "cost_usd": str(numbers.cost_usd) if numbers.cost_usd is not None else None,
+            }
+        )
+        return Response(body.model_dump())
