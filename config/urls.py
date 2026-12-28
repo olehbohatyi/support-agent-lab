@@ -4,7 +4,7 @@ from django.http import HttpRequest, JsonResponse
 from django.urls import path
 from django.views.decorators.http import require_GET
 
-from apps.conversations.api import ConversationDetailView, ConversationsView, MessagesView
+from apps.conversations.api import ConversationDetailView, ConversationsView, MessagesView, SuggestView
 from apps.conversations.chat_page import chat_page
 from config.api_docs import schema_view, swagger_view
 
@@ -36,5 +36,10 @@ urlpatterns = [
         "api/v1/conversations/<int:conversation_id>/messages",
         MessagesView.as_view(),
         name="conversation-messages",
+    ),
+    path(
+        "api/v1/conversations/<int:conversation_id>/suggest",
+        SuggestView.as_view(),
+        name="conversation-suggest",
     ),
 ]

@@ -87,6 +87,16 @@ class ReplyOut(BaseModel):
     )
 
 
+class DraftOut(BaseModel):
+    conversation_id: int
+    draft: str = Field(description="For the operator to edit and send. Notes in [brackets] are open points.")
+    kb_articles: list[KbArticleOut] = Field(description="Articles the model was given, best match first.")
+    model: str
+    total_tokens: int
+    cost_usd: str | None = Field(description="A decimal as text; null when the model has no known price.")
+    latency_ms: int
+
+
 # --- errors ------------------------------------------------------------------------------------
 
 
