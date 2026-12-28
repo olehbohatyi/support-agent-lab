@@ -16,12 +16,12 @@ code, a knowledge base on Postgres full-text search, and an eval system that com
 > written with Claude Code and reviewed by me. See [Limits](#limits).
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/chat-dark.png">
-  <img src="docs/images/chat-light.png" alt="Chat page. Left, in German: the customer reports a meter reading, the agent asks for confirmation, the customer says yes, the change is saved. Right: the trace of both runs with model calls, tool calls, tokens and cost.">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/chat-dark.gif">
+  <img src="docs/images/chat-light.gif" alt="Recording of the chat page. The customer reports a gas meter reading of 8250 kWh, the agent asks for confirmation, the customer says yes and the change is saved. Then the agent looks up the last invoice. On the right, the trace grows with every run: model calls, tool calls, tokens and cost.">
 </picture>
 
-*A real dialogue with Claude Opus 5.6 on synthetic data. The customer reports a meter reading; nothing is written
-until they answer "Ja". On the right, the trace of both runs.*
+*A real dialogue with Claude Opus 5.6 on synthetic data, with the waiting time cut. Nothing is written until the
+customer says "Yes". On the right, the trace of each run.*
 
 ## Architecture
 
