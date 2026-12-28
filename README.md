@@ -110,11 +110,16 @@ kill %1   # stop the server
 ```
 
 The hand-off is a rule in code and works without a model. Answers from the knowledge base, tool calls and the
-confirmation step need a real one. Set `provider` of the tenant's active agent config in the Django admin
-(`createsuperuser`, then `/admin/`) to one of these:
+confirmation step need a real one. One flag switches both demo tenants to it:
 
-- `anthropic`, with `ANTHROPIC_API_KEY` in `.env`;
-- `claude_cli`, which uses a locally installed and signed-in `claude` CLI, no key (development only).
+```bash
+uv run python manage.py seed_demo --provider claude_cli   # back to the echo: --provider fake
+```
+
+- `claude_cli` runs the `claude` CLI installed and signed in on this computer. It needs no key and is for development only.
+- `anthropic` calls the API and needs `ANTHROPIC_API_KEY` in `.env`.
+
+The provider is a field of the tenant's agent config, so the Django admin can also change it for one tenant.
 
 **In the browser:** with the server running, open <http://localhost:8000/chat/>, paste a token from `issue_token`
 and pick a customer. The dialogue is on the left, the steps, tools, tokens and stop reason of every run on the

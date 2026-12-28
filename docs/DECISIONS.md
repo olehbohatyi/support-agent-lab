@@ -443,6 +443,8 @@ The committed eval reports were made with Opus 5.5 and keep that name; they say 
 - Slower than an API call, because every call starts a process.
 - `cost_usd` is an estimate at API list prices, not what the login is charged.
 
+**Revised in B-48.** `seed_demo --provider claude_cli` switches both demo tenants at once. A setting in `.env` that overrides the provider was rejected: the admin would then show one provider while another one answers.
+
 ## ADR-018: Fixed replies follow the language the customer writes in (B-19)
 
 **Context.** The service writes some texts itself: the confirmation question, "your change is saved", the hand-off message. They used the language from the customer's profile or were German only, so a customer writing in English got German. The LLM judge found it in the first real-model report.

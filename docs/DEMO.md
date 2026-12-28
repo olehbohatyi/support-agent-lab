@@ -19,19 +19,25 @@ why it works that way. Times are cumulative. Everything uses the synthetic demo 
    uv run python manage.py createsuperuser
    ```
 
-2. Put `ANTHROPIC_API_KEY` in `.env` yourself (never paste it into a chat or a commit).
-   Without a key, sign in once with `claude auth login` and use `claude_cli` instead of `anthropic`
-   everywhere below. In a check on 2026-12-23 a turn took 5–18 seconds this way, so part 2 needs
-   about 50 seconds of waiting alone.
-3. Run the real eval comparison ahead of time: 30 cases per run take minutes and cost money,
+2. Switch both demo tenants to a real model. This uses the `claude` CLI on this computer (sign in once with
+   `claude auth login`) and needs no API key:
+
+   ```bash
+   uv run python manage.py seed_demo --provider claude_cli
+   ```
+
+   In a check on 2026-12-23 a turn took 5–18 seconds this way, so part 2 needs about 50 seconds of waiting
+   alone. With `ANTHROPIC_API_KEY` in `.env`, use `anthropic` instead of `claude_cli` here and below. If you
+   skip this step, part 2 runs on the fake provider and only echoes.
+3. Run the real eval comparison ahead of time: 30 cases per run take a while,
    so the demo shows the finished report instead of waiting for it.
 
    ```bash
-   uv run python manage.py run_evals --prompt v1 --provider anthropic --model claude-opus-5-6 --judge-provider anthropic
+   uv run python manage.py run_evals --prompt v1 --provider claude_cli --model claude-opus-5-6 --judge-provider claude_cli
    ```
 
    ```bash
-   uv run python manage.py run_evals --prompt v2 --provider anthropic --model claude-opus-5-6 --judge-provider anthropic
+   uv run python manage.py run_evals --prompt v2 --provider claude_cli --model claude-opus-5-6 --judge-provider claude_cli
    ```
 
    ```bash
@@ -40,9 +46,7 @@ why it works that way. Times are cumulative. Everything uses the synthetic demo 
 
    A finished report is in the repo: `evals/reports/2026-12-24-claude-opus-5-6-cli-v1-vs-v2.md`.
 
-4. In the admin, set `provider` to `anthropic` on the active `support v2` config of Stadtwerke
-   Musterstadt (demo). If you forget, part 2 runs on the fake provider and only echoes.
-   Prefer a page to `curl`? <http://localhost:8000/chat/> shows the dialogue and the trace next to each other
+4. Prefer a page to `curl`? <http://localhost:8000/chat/> shows the dialogue and the trace next to each other
    and can replace the terminal in parts 2 to 4.
 5. Open three things side by side: the admin (`/admin/`), a terminal for `curl`, and the report.
 6. In the terminal, define the helpers below. `chat` sends one customer message to the current
@@ -85,7 +89,7 @@ why it works that way. Times are cumulative. Everything uses the synthetic demo 
 Show: **Agent configs →** the `support v2` row of Stadtwerke Musterstadt (demo).
 
 - System prompt, enabled tools, `max_steps` 8, `token_budget` 20 000, handoff rules.
-- Point at `provider` (already `anthropic` from the prep): switching the LLM is this one field.
+- Point at `provider` (already `claude_cli` from the prep): switching the LLM is this one field.
   An empty `model` means the default model.
 - **Knowledge docs**: the tenant's FAQ articles in German and English, loaded from `kb/`.
 
