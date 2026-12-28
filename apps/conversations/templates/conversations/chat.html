@@ -216,6 +216,9 @@ function run(r) {
     el("div", "run-head", el("span", "", "Run " + r.id), el("span", "stop", r.stop_reason || "running")),
     el("div", "muted small", facts),
     r.confirmation ? el("div", "small", "Confirm gate, note to the model: " + r.confirmation) : null,
+    r.summary ? el("details", "small", el("summary", "", "Summary of the first " + r.summary.messages + " messages"
+      + (r.summary.total_tokens ? ", written now, " + r.summary.total_tokens + " tokens" : "")),
+      el("pre", "", r.summary.text)) : null,
     articles ? el("div", "muted small", "Articles given to the model: " + articles) : null,
     el("ol", "small", ...r.steps.map(step)));
 }

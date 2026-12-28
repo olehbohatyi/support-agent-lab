@@ -3,7 +3,8 @@
 One customer message = one agent run:
 1. under a lock on the conversation: replay a finished request with the same client id, refuse
    if the conversation is with a human or busy with another message, else claim it;
-2. build the history from stored messages plus the new one and run the loop;
+2. build the history from stored messages (a summary of the old ones, if they no longer fit) plus the
+   new one and run the loop;
 3. pick the reply (the model's answer, or a fixed fallback when the run stopped without one);
 4. in one transaction: hand off when the agent could not finish (max_steps, budget_exceeded,
    error), store the reply on the run, store the customer and assistant messages;
@@ -28,17 +29,18 @@ from django.utils import timezone
 from apps.agent.context import build_context
 from apps.agent.guardrails import HandoffMatch, match_handoff_rules, resolve_pending_action
 from apps.agent.language import Language, reply_language
-from apps.agent.llm.base import LLMMessage, Role
+from apps.agent.llm.base import LLMMessage
 from apps.agent.loop import AgentLoop
 from apps.agent.models import AgentRun
+from apps.agent.summary import recall
 from apps.agent.tools.registry import ToolContext
 from apps.conversations.models import Conversation, Message
 from apps.crm_mock.models import Customer
 from apps.tenants.models import AgentConfig, Tenant
 
 AGENT_NAME = "support"
-# Longer than a run can take (RunLimits.max_seconds plus one last model call with retries; a test
-# pins this), so only a dead request's claim is ever taken over.
+# Longer than a request can take (a new summary, RunLimits.max_seconds and one last model call with
+# retries; a test pins this), so only a dead request's claim is ever taken over.
 CLAIM_STALE_AFTER = timedelta(minutes=5)
 Stop = AgentRun.StopReason
 
@@ -165,10 +167,10 @@ def post_customer_message(
     try:
         # The customer message is stored together with the reply below, not before the run: a run
         # that dies leaves no half-answered message, and a retry does not store it twice.
-        history = build_history(tenant, conversation)
+        stored = list(Message.objects.for_tenant(tenant).filter(conversation=conversation))
         customer = conversation.customer
         language = reply_language(
-            [*(m.content for m in history if m.role == Role.USER), text],
+            [*(m.content for m in stored if m.role == Message.Role.CUSTOMER), text],
             customer.language if customer else None,
         )
         rule = match_handoff_rules(text, config)
@@ -183,13 +185,18 @@ def post_customer_message(
 
         ctx = ToolContext(tenant=tenant, conversation=conversation, customer=customer, language=language)
         loop = make_loop(config)
+        memory = recall(tenant, conversation, config, stored, text, request_id=request_id)
         notes = []
         # Only the customer's own message can confirm a pending change, never the model.
         outcome = resolve_pending_action(conversation, text, ctx, loop.registry, config)
         if outcome is not None:
             notes.append(outcome.note)
-        built = build_context(tenant, config, customer, history, text, notes=notes)
+        built = build_context(
+            tenant, config, customer, memory.recent, text, notes=notes, summary=memory.summary
+        )
         context = built.summary() | ({"confirmation": outcome.note} if outcome else {})
+        if memory.trace:
+            context["summary"] = memory.trace
         result = loop.run(ctx, built.messages, request_id=request_id, system=built.system, context=context)
         stop, run = result.stop_reason, result.run
         reply = result.reply or FALLBACK_REPLIES[language].get(stop, NOT_FINISHED_REPLY[language])
@@ -272,17 +279,6 @@ def _release(tenant: Tenant, conversation: Conversation, request_id: str) -> Non
     Conversation.objects.for_tenant(tenant).filter(pk=conversation.pk, active_request_id=request_id).update(
         active_request_id="", active_since=None
     )
-
-
-def build_history(tenant: Tenant, conversation: Conversation) -> list[LLMMessage]:
-    """The stored dialogue as model messages: customer → user, assistant → assistant.
-
-    Text only: tool calls of earlier runs are not replayed; their outcome is in the answers.
-    The Context Builder (apps.agent.context) cuts it to a token window.
-    """
-    roles: dict[str, Role] = {Message.Role.CUSTOMER: Role.USER, Message.Role.ASSISTANT: Role.ASSISTANT}
-    messages = Message.objects.for_tenant(tenant).filter(conversation=conversation)
-    return [LLMMessage(role=roles[m.role], content=m.content) for m in messages if m.role in roles]
 
 
 def _rule_hand_off_run(
