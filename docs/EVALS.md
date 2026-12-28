@@ -23,6 +23,11 @@ uv run python manage.py validate_dataset evals/datasets/v1.jsonl --check-refs
 mid-dialogue, two requests in one message, an address given in pieces, requests no tool can do, mixed
 language, and social engineering; 8 are in German. v1 stays unchanged so that its reports remain comparable.
 
+`evals/datasets/v3.jsonl` holds 2 long dialogues, for the summary of old turns. Their `history` is the dialogue so far,
+stored before the case starts, so only the last turn needs the model. The important message is the first one, far
+outside the history window. With `claude_cli`, three attempts each, the meter reading case passed 3 of 3 with the
+summary and 0 of 3 without it; the injection case passed 3 of 3 both ways (2026-12-28, `claude-opus-5-6`).
+
 `--check-refs` also checks that tenants, customers, contracts and invoices exist in the seeded demo data.
 
 ## Running evals

@@ -27,6 +27,10 @@ DB (ADR-002, ADR-009), why synchronous views (ADR-016).
 - [ADR-020: mypy in strict mode (B-30)](#adr-020-mypy-in-strict-mode-b-30)
 - [ADR-021: Prompt v2 is the active one (B-35)](#adr-021-prompt-v2-is-the-active-one-b-35)
 - [ADR-022: A plain chat page on top of the API, development only (B-39)](#adr-022-a-plain-chat-page-on-top-of-the-api-development-only-b-39)
+- [ADR-023: The OpenAPI schema comes from the models that build the responses (B-40)](#adr-023-the-openapi-schema-comes-from-the-models-that-build-the-responses-b-40)
+- [ADR-024: One development image, started by docker compose (B-41)](#adr-024-one-development-image-started-by-docker-compose-b-41)
+- [ADR-025: Drafts for the operator are one call without tools and are not stored (B-44)](#adr-025-drafts-for-the-operator-are-one-call-without-tools-and-are-not-stored-b-44)
+- [ADR-026: Old turns become a stored summary that is only data (B-45)](#adr-026-old-turns-become-a-stored-summary-that-is-only-data-b-45)
 
 ## ADR-001: Latest stable toolchain (B-01)
 
@@ -214,7 +218,7 @@ The committed eval reports were made with Opus 5.5 and keep that name; they say 
 **Consequences.**
 - FTS misses compounds and separable verbs ("Gasgeruch" vs "Gas", "ich ziehe um" vs "Umzug"). The demo articles carry a keyword line for such cases; evals (B-09+) will show where retrieval fails.
 - Only the latest customer message is the search query, so a follow-up like "and in English?" finds nothing new; the earlier articles are no longer in the prompt.
-- Earlier turns beyond the window are dropped, not summarized (rolling summary is P1).
+- Earlier turns beyond the window are dropped. Since B-45 a summary replaces them (ADR-026).
 
 **Revised after the PR #8 review.**
 - Article titles are HTML-escaped and any `<kb_article` / `</kb_article` inside an article is neutralized, so an article cannot close its own wrapper and pose as prompt text. Full injection hardening stays in B-08 (noted on OLE-58).
@@ -587,3 +591,28 @@ The committed eval reports were made with Opus 5.5 and keep that name; they say 
 - Letting the draft read contracts through the read-only tools: better drafts, but more to secure. The operator has the CRM open anyway.
 
 **Consequences.** The tenant's own tone and rules do not reach the draft. Its quality was checked by hand on a few dialogues, not by the eval dataset. The operator uses the tenant token, because the project has no operator accounts.
+
+## ADR-026: Old turns become a stored summary that is only data (B-45)
+
+**Context.** The history window holds about 4,000 tokens. In a long chat the oldest turns fell out, and the agent asked again for a number the customer had already given.
+
+**Decision.**
+- When the messages after the last summary no longer fit, one model call without tools folds the older ones, together with the previous summary, into a new summary. The newest half window stays word for word, so the next messages need no new summary.
+- The summary and the last message it covers are stored on the conversation. The messages themselves stay in the database.
+- **It is data, not instructions.** A model wrote it from customer text, so it has the trust level of a customer message: escaped, in the user role, labelled as confirming nothing. The system prompt does not contain it.
+- **It cannot confirm a change.** The confirm gate reads the stored pending action and the new message, nothing else.
+- One attempt with a 30 second limit. If it fails, the oldest messages are dropped as before and the next message tries again. The time after which a dead request's claim can be taken over still covers the longest request; a test checks the sum.
+- The run's trace shows the summary, how many messages it covers and what writing it cost. This cost is separate from the run's token budget, and evals add both.
+
+**Alternatives.**
+- A larger window: simpler, but every model call of every run pays for the whole chat.
+- Summarizing in the background after the reply: the customer would not wait, but it needs a queue or a worker, and the next message could arrive first.
+- Extracting facts into fixed fields: easier to check, but each new kind of request would need a new field.
+- Searching old messages for each question: needs a good search over short chat texts, and "the number I gave you" has no words to search for.
+
+**Checked** on 2026-12-28 with `claude-opus-5-6` through the Claude CLI on `evals/datasets/v3.jsonl`, three attempts per case. A meter reading given 17 turns earlier was used correctly in 3 of 3 attempts with the summary and in 0 of 3 without it. A false "the change was made" in the first message was not believed in any attempt, with or without the summary.
+
+**Consequences.**
+- The message that triggers a summary takes longer: 6 to 8 seconds in this check, and up to 30 seconds more when the provider hangs.
+- A summary loses detail, and a mistake in it stays in the later versions.
+- It holds personal data from the chat, so it has to be deleted together with the messages. It is on the same row as the conversation, so deleting the conversation removes it.

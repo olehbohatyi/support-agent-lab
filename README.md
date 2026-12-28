@@ -32,7 +32,7 @@ flowchart LR
     evals[Eval runner<br/>run_evals] --> service
     service --> rules{Guardrails<br/>hand-off rules,<br/>confirm gate}
     rules -->|keyword hand-off| human([Person])
-    rules --> context[Context Builder<br/>prompt + KB top 3 + history]
+    rules --> context[Context Builder<br/>prompt + KB top 3 +<br/>summary + history]
     context --> loop[Agent loop<br/>steps, token budget,<br/>stop reasons, trace]
     loop <--> gateway[LLMProvider<br/>Anthropic / Claude CLI / Fake]
     loop <--> tools[Tool registry<br/>5 tools, pydantic args]
@@ -160,7 +160,7 @@ separate the two prompts. How the evals work: [docs/EVALS.md](docs/EVALS.md).
 
 | Path | What |
 |---|---|
-| `apps/agent/` | Context Builder, guardrails, agent loop, trace, chat service, drafts for the operator |
+| `apps/agent/` | Context Builder, summary of long chats, guardrails, agent loop, trace, chat service, drafts for the operator |
 | `apps/agent/llm/` | `LLMProvider` interface; Anthropic, Claude CLI and fake providers; retries, pricing |
 | `apps/agent/tools/` | Tool registry, the 5 tools with pydantic argument schemas |
 | `apps/conversations/` | Conversation and Message models, the DRF API, the chat page |
