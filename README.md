@@ -143,7 +143,8 @@ separate the two prompts. How the evals work: [docs/EVALS.md](docs/EVALS.md).
 
 - **No real data and no production use.** Customers, invoices, the knowledge base and all eval cases are made
   up. The German texts were checked by a model, not by a native speaker.
-- **The LLM judge is not calibrated** against human ratings.
+- **The LLM judge is only a second opinion.** On 10 replies rated by one person it reached the same pass or fail
+  in 7 ([report](evals/calibration/2026-12-28-claude-opus-5-6-judge-v2.md)). That is too few to correct its scores.
 - **The PII scrubber has not seen a real export**, and it misses addresses and unknown names.
 - **Synchronous and simple on purpose:** no streaming, no async views, no task queue, no vector database, no
   agent framework. Each is a deliberate cut, explained in [docs/DECISIONS.md](docs/DECISIONS.md)

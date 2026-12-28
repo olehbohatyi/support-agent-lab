@@ -95,7 +95,35 @@ Limitations of the judge, to keep in mind when reading its scores:
   favour replies worded like the author's idea of a good answer over other correct ones.
 - **No temperature control.** The gateway has no temperature setting and current models reject a forced
   tool choice, so the judge may occasionally answer without its verdict tool; that is a judge error.
-- **Not calibrated yet.** Agreement with human ratings is not measured. Until it is, the judge is a second opinion next to the checks, not ground truth.
+- **It does not always agree with a person.** See the next section. The judge is a second opinion next to the
+  checks, not ground truth.
+
+### Calibration
+
+One person rated 10 stored replies on the same four criteria, before the judge scored them
+([report](../evals/calibration/2026-12-28-claude-opus-5-6-judge-v2.md), judge: Claude Opus 5.6, prompt v2):
+
+| | Result |
+|---|---|
+| Same pass or fail | 7 of 10 |
+| Scores at most 1 point apart | 36 of 40 |
+| Identical scores | 26 of 40 |
+
+- **Weakest criterion: no invented facts.** 2 of 10 replies are 2 or more points apart, in both directions.
+- **The judge is a little stricter**, by 0.2 to 0.3 points on average for every criterion.
+- **Do not read much into it.** There are 10 replies, one person and one judge run. The person gave the top score
+  35 times out of 40, so a "judge" that always gives 5 would have matched more often (35 identical scores). This
+  sample cannot show that the judge is useful; that needs more bad replies. The person read German and English with a Russian translation and knew the ideal outcome of each case, as the judge does.
+- The agent and the judge are the same model, so it may be lenient with its own style. This does not test that.
+
+To measure another judge model or prompt against the same ratings:
+
+```bash
+uv run python manage.py calibrate_judge --judge-provider claude_cli --judge-model claude-opus-5-6
+```
+
+The replies are in `evals/calibration/items.jsonl`, the ratings in `ratings.jsonl`. Ratings are not changed after the
+judge has scored: then they would no longer be independent.
 
 ## Comparing runs
 
