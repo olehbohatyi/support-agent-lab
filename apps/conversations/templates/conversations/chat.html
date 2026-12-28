@@ -44,6 +44,7 @@
   .bubble { width: fit-content; max-width: 85%; margin-bottom: 10px; padding: 8px 12px; border-radius: 10px;
             border: 1px solid var(--line); white-space: pre-wrap; overflow-wrap: anywhere; }
   .bubble.customer { margin-left: auto; background: var(--customer); border-color: transparent; }
+  .bubble.draft { border-style: dashed; border-color: var(--accent); }
   #composer { display: flex; gap: 8px; padding: 10px 14px; border-top: 1px solid var(--line); }
   #composer textarea { flex: 1; resize: none; }
   #notice { min-height: 1.45em; padding: 0 14px 8px; }
@@ -96,6 +97,7 @@
       <textarea id="text" rows="2" maxlength="4000" required disabled aria-label="Message"
                 placeholder="Mein Zähler zeigt heute 4711 kWh."></textarea>
       <button id="send" disabled>Send</button>
+      <button id="suggest" type="button" hidden>Draft a reply</button>
     </form>
     <div id="notice" class="small muted" role="status"></div>
   </section>
@@ -153,7 +155,10 @@ const STATUS = {
 function setBusy(busy) {
   const closed = !conversation || conversation.status === "handed_off";
   $("text").disabled = $("send").disabled = busy || closed;
-  $("start").disabled = busy;
+  $("start").disabled = $("suggest").disabled = busy;
+  // After a hand-off the reader of this page is the operator: offer a draft instead of a message.
+  $("suggest").hidden = !closed || !conversation;
+  $("send").hidden = !$("suggest").hidden;
 }
 
 function bubble(role, content) {
@@ -222,7 +227,7 @@ function show(data) {
   $("messages").replaceChildren(...data.messages.map((m) => bubble(m.role, m.content)));
   $("trace").replaceChildren(...data.runs.map(run));
   const tokens = data.runs.reduce((sum, r) => sum + r.total_tokens, 0);
-  $("totals").textContent = data.runs.length ? data.runs.length + " runs, " + tokens + " tokens" : "";
+  $("totals").textContent = data.runs.length ? data.runs.length + (data.runs.length === 1 ? " run, " : " runs, ") + tokens + " tokens" : "";
   $("messages").scrollTop = $("messages").scrollHeight;
   if ($("trace").lastElementChild) $("trace").lastElementChild.scrollIntoView({ block: "nearest" });
 }
@@ -262,13 +267,30 @@ $("composer").addEventListener("submit", async (event) => {
     $("text").value = "";
     show(await api("GET", path));
     notice(conversation.status === "handed_off"
-      ? "A person takes over from here. Start a new conversation to go on." : "");
+      ? "A person takes over from here. Ask for a draft reply, or start a new conversation." : "");
   } catch (error) {
     if (pending) mine.remove(); // not delivered: the text is still in the input field
     notice(error.message, true);
   }
   setBusy(false);
   $("text").focus();
+});
+
+$("suggest").addEventListener("click", async () => {
+  setBusy(true);
+  notice("Writing a draft...");
+  try {
+    const d = await api("POST", "/" + conversation.id + "/suggest");
+    document.querySelector(".draft")?.remove();
+    const facts = ["Draft for the operator, not sent", d.model, d.total_tokens + " tokens", seconds(d.latency_ms)];
+    const node = el("div", "bubble draft", el("div", "muted small", facts.join(" · ")), d.draft);
+    $("messages").append(node);
+    node.scrollIntoView({ block: "nearest" });
+    notice("");
+  } catch (error) {
+    notice(error.message, true);
+  }
+  setBusy(false);
 });
 
 $("text").addEventListener("keydown", (event) => {
