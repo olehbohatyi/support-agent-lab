@@ -1,4 +1,5 @@
 from django.db import models
+from django.utils import timezone
 
 from apps.crm_mock.models import Customer
 from apps.tenants.models import TenantScopedModel
@@ -18,6 +19,8 @@ class Conversation(TenantScopedModel):
     # Filled by the handoff_to_human tool for the human agent who takes over.
     handoff_reason = models.CharField(max_length=30, blank=True)
     handoff_summary = models.TextField(blank=True)
+    # The latest hand-off. It stays after the conversation is given back to the agent.
+    handed_off_at = models.DateTimeField(null=True, blank=True)
     # Confirm gate: the write the model asked for, waiting for the customer's explicit yes
     # ({"tool", "arguments", "question", "requested_at"}). Set and cleared by apps.agent.guardrails.
     pending_action = models.JSONField(null=True, blank=True)
@@ -41,6 +44,24 @@ class Conversation(TenantScopedModel):
     def handed_off(self) -> bool:
         return self.status == self.Status.HANDED_OFF
 
+    def hand_off(self, *, reason: str, summary: str) -> None:
+        """A person takes over. Nothing waits for the customer's yes any more."""
+        self.pending_action = None
+        self.status = self.Status.HANDED_OFF
+        self.handoff_reason = reason
+        self.handoff_summary = summary
+        self.handed_off_at = timezone.now()
+        self.save(
+            update_fields=[
+                "pending_action",
+                "status",
+                "handoff_reason",
+                "handoff_summary",
+                "handed_off_at",
+                "updated_at",
+            ]
+        )
+
 
 class Message(TenantScopedModel):
     """One turn of the conversation. ``tenant`` is repeated so messages can be scoped directly."""
@@ -53,6 +74,9 @@ class Message(TenantScopedModel):
     conversation = models.ForeignKey(Conversation, on_delete=models.CASCADE, related_name="messages")
     role = models.CharField(max_length=20, choices=Role)
     content = models.TextField()
+    # The client's X-Request-ID of a message stored without an agent run, to recognize a retry.
+    # Messages of a run have it on the run.
+    request_id = models.CharField(max_length=64, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

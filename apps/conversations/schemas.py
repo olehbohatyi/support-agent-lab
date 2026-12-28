@@ -98,6 +98,33 @@ class ReplyOut(BaseModel):
     )
 
 
+class HandedOffOut(BaseModel):
+    id: int
+    customer_number: str | None
+    handoff_reason: str
+    handoff_summary: str
+    waiting_since: datetime | None = Field(
+        description="When the customer started to wait for a person; null when the operator wrote last."
+    )
+
+
+class HandedOffListOut(BaseModel):
+    conversations: list[HandedOffOut]
+
+
+class StoredMessageOut(BaseModel):
+    """A message that was stored without the agent."""
+
+    conversation_id: int
+    status: Conversation.Status
+    message: MessageOut
+    replayed: bool = Field(description="True when an earlier request with the same id stored it.")
+
+
+class MessageReplayOut(RootModel[ReplyOut | StoredMessageOut]):
+    """The agent's reply, or the message that was stored for a person."""
+
+
 class DraftOut(BaseModel):
     conversation_id: int
     draft: str = Field(description="For the operator to edit and send. Notes in [brackets] are open points.")

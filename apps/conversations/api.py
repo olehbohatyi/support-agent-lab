@@ -18,7 +18,7 @@ from rest_framework.response import Response
 from rest_framework.throttling import SimpleRateThrottle
 from rest_framework.views import APIView
 
-from apps.agent import drafts, service
+from apps.agent import drafts, handover, service
 from apps.agent.models import AgentRun, AgentStep
 from apps.conversations.models import Conversation, Message
 from apps.conversations.schemas import (
@@ -27,13 +27,17 @@ from apps.conversations.schemas import (
     ConversationOut,
     DetailOut,
     DraftOut,
+    HandedOffListOut,
+    HandedOffOut,
     InvalidBodyOut,
     KbArticleOut,
     MessageOut,
+    MessageReplayOut,
     ReplyOut,
     RunOut,
     StartErrorOut,
     StepOut,
+    StoredMessageOut,
     SummaryOut,
 )
 from apps.tenants.models import Tenant
@@ -118,6 +122,26 @@ def _error(error: service.ChatError, http_status: int) -> Response:
     return Response(ChatErrorOut(error=error.code, detail=str(error)).model_dump(), status=http_status)
 
 
+def _message_out(message: Message) -> MessageOut:
+    return MessageOut(role=message.role, content=message.content, created_at=message.created_at)
+
+
+def _stored(result: handover.StoredMessage, created: int) -> Response:
+    body = StoredMessageOut(
+        conversation_id=result.conversation.pk,
+        status=result.conversation.status,
+        message=_message_out(result.message),
+        replayed=result.replayed,
+    )
+    return Response(body.model_dump(), status=status.HTTP_200_OK if result.replayed else created)
+
+
+_REQUEST_ID = OpenApiParameter(
+    "X-Request-ID",
+    {"type": "string", "pattern": "^[A-Za-z0-9._-]{1,64}$"},
+    OpenApiParameter.HEADER,
+    description="A retry with the same id returns the first result; nothing runs or is stored twice.",
+)
 _NO_TOKEN = OpenApiResponse(DetailOut, "No token, a malformed header or an unknown token.")
 _NOT_FOUND = OpenApiResponse(DetailOut, "The conversation does not exist or belongs to another tenant.")
 
@@ -172,7 +196,7 @@ class ConversationDetailView(APIView):
         )
         detail = ConversationDetailOut(
             **_conversation_fields(conversation),
-            messages=[MessageOut(role=m.role, content=m.content, created_at=m.created_at) for m in messages],
+            messages=[_message_out(m) for m in messages],
             runs=[_run_out(r) for r in runs],
         )
         return Response(detail.model_dump())
@@ -200,15 +224,9 @@ class MessagesView(APIView):
     @extend_schema(
         summary="Send a customer message",
         description="Runs the agent and waits for its reply. A change of customer data is not made at once: "
-        "`stop_reason` is `awaiting_confirmation` and only an explicit yes as the next message runs it.",
-        parameters=[
-            OpenApiParameter(
-                "X-Request-ID",
-                {"type": "string", "pattern": "^[A-Za-z0-9._-]{1,64}$"},
-                OpenApiParameter.HEADER,
-                description="A retry with the same id returns the first reply; the agent does not run again.",
-            )
-        ],
+        "`stop_reason` is `awaiting_confirmation` and only an explicit yes as the next message runs it. "
+        "While a person has the conversation, the message is stored for them and the agent does not run.",
+        parameters=[_REQUEST_ID],
         request={"application/json": MessageIn},
         examples=[
             OpenApiExample(
@@ -217,15 +235,19 @@ class MessagesView(APIView):
         ],
         responses={
             201: OpenApiResponse(ReplyOut, "The agent's reply."),
-            200: OpenApiResponse(ReplyOut, "A retry: the reply to the first request, `replayed` is true."),
+            202: OpenApiResponse(StoredMessageOut, "Stored for the person who has the conversation."),
+            200: OpenApiResponse(
+                MessageReplayOut, "A retry: the result of the first request, `replayed` is true."
+            ),
             400: OpenApiResponse(InvalidBodyOut, "Invalid body."),
             401: _NO_TOKEN,
             404: _NOT_FOUND,
             409: OpenApiResponse(
                 ChatErrorOut,
-                "`conversation_not_open` (handed off), `conversation_busy` (another message is running), "
+                "`conversation_busy` (another message is running), "
                 "`request_in_progress` (same `X-Request-ID` still running), "
-                "`request_id_reused` (same id, different message).",
+                "`request_id_reused` (same id, different message), `not_handed_off` (given back to the "
+                "agent in this moment, send it again).",
             ),
             429: OpenApiResponse(DetailOut, "The tenant's message rate limit is reached."),
             503: OpenApiResponse(ChatErrorOut, "`agent_not_configured`: the tenant has no active agent."),
@@ -235,19 +257,27 @@ class MessagesView(APIView):
         conversation = _get_conversation(request, conversation_id)
         data = MessageIn(data=request.data)
         data.is_valid(raise_exception=True)
+        text = data.validated_data["content"]
+        client_request_id = request.client_request_id  # type: ignore[attr-defined]  # set by the middleware
         try:
-            result = service.post_customer_message(
-                _tenant(request),
-                conversation,
-                data.validated_data["content"],
-                request_id=request.request_id,  # type: ignore[attr-defined]  # set by the middleware
-                client_request_id=request.client_request_id,  # type: ignore[attr-defined]
-            )
+            try:
+                result = service.post_customer_message(
+                    _tenant(request),
+                    conversation,
+                    text,
+                    request_id=request.request_id,  # type: ignore[attr-defined]
+                    client_request_id=client_request_id,
+                )
+            except service.WithPersonError:
+                stored = handover.leave_message(
+                    _tenant(request), conversation, text, client_request_id=client_request_id
+                )
+                return _stored(stored, status.HTTP_202_ACCEPTED)
         except (
-            service.ConversationNotOpenError,
             service.ConversationBusyError,
             service.DuplicateRequestInProgressError,
             service.RequestIdReusedError,
+            handover.NotHandedOffError,  # given back in this very moment: a retry reaches the agent
         ) as error:
             return _error(error, status.HTTP_409_CONFLICT)
         except service.AgentNotConfiguredError as error:
@@ -310,3 +340,89 @@ class SuggestView(APIView):
             latency_ms=draft.latency_ms,
         )
         return Response(body.model_dump())
+
+
+class WaitingView(APIView):
+    @extend_schema(
+        summary="List the conversations that are with a person",
+        description="The customer who has waited longest comes first. Conversations in which the operator "
+        f"wrote last are at the end. At most {handover.MAX_WAITING}.",
+        responses={200: OpenApiResponse(HandedOffListOut, "The list, possibly empty."), 401: _NO_TOKEN},
+    )
+    def get(self, request: Request) -> Response:
+        body = HandedOffListOut(
+            conversations=[
+                HandedOffOut(
+                    id=item.conversation.pk,
+                    customer_number=item.conversation.customer.customer_number
+                    if item.conversation.customer
+                    else None,
+                    handoff_reason=item.conversation.handoff_reason,
+                    handoff_summary=item.conversation.handoff_summary,
+                    waiting_since=item.waiting_since,
+                )
+                for item in handover.handed_off(_tenant(request))
+            ]
+        )
+        return Response(body.model_dump())
+
+
+class OperatorReplyView(APIView):
+    @extend_schema(
+        summary="Answer the customer as a person",
+        description="Stores the reply in the dialogue. It works only while the conversation is handed off.",
+        parameters=[_REQUEST_ID],
+        request={"application/json": MessageIn},
+        examples=[
+            OpenApiExample("Reply", {"content": "Guten Tag, ich kümmere mich darum."}, request_only=True)
+        ],
+        responses={
+            201: OpenApiResponse(StoredMessageOut, "Stored."),
+            200: OpenApiResponse(StoredMessageOut, "A retry: the first reply, `replayed` is true."),
+            400: OpenApiResponse(InvalidBodyOut, "Invalid body."),
+            401: _NO_TOKEN,
+            404: _NOT_FOUND,
+            409: OpenApiResponse(
+                ChatErrorOut,
+                "`not_handed_off`, `conversation_busy` (the agent is still finishing), `request_id_reused`.",
+            ),
+        },
+    )
+    def post(self, request: Request, conversation_id: int) -> Response:
+        conversation = _get_conversation(request, conversation_id)
+        data = MessageIn(data=request.data)
+        data.is_valid(raise_exception=True)
+        try:
+            result = handover.reply(
+                _tenant(request),
+                conversation,
+                data.validated_data["content"],
+                client_request_id=request.client_request_id,  # type: ignore[attr-defined]
+            )
+        except service.ChatError as error:
+            return _error(error, status.HTTP_409_CONFLICT)
+        return _stored(result, status.HTTP_201_CREATED)
+
+
+class GiveBackView(APIView):
+    @extend_schema(
+        summary="Give the conversation back to the agent",
+        description="The agent answers the next customer message and knows what the operator wrote.",
+        request=None,
+        responses={
+            200: OpenApiResponse(ConversationOut, "The agent has it again."),
+            401: _NO_TOKEN,
+            404: _NOT_FOUND,
+            409: OpenApiResponse(
+                ChatErrorOut,
+                "`not_handed_off`, `conversation_busy`, or `customer_waiting`: the last message is not from "
+                "the operator, so the customer would get no answer.",
+            ),
+        },
+    )
+    def post(self, request: Request, conversation_id: int) -> Response:
+        try:
+            conversation = handover.give_back(_tenant(request), _get_conversation(request, conversation_id))
+        except service.ChatError as error:
+            return _error(error, status.HTTP_409_CONFLICT)
+        return Response(ConversationOut(**_conversation_fields(conversation)).model_dump())
