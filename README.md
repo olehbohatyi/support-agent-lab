@@ -56,8 +56,8 @@ flowchart LR
 
 ## Quick start
 
-Requires Docker, [uv](https://docs.astral.sh/uv/) and `openssl`. uv installs Python 3.15 if it's missing;
-update uv first (`uv self update`), because older versions only know a 3.15 pre-release.
+Requires Docker, [uv](https://docs.astral.sh/uv/) 0.14 or newer (`uv self update`) and `openssl`. uv installs
+Python 3.15.3 if it's missing.
 After `git clone https://github.com/olehbohatyi/support-agent-lab && cd support-agent-lab`:
 
 ```bash

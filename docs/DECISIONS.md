@@ -40,6 +40,8 @@ DB (ADR-002, ADR-009), why synchronous views (ADR-016).
 
 **Revised in B-29.** Python 3.15 and the library versions of 2026-12-24. All compiled dependencies ship 3.15 wheels. The project is an application, not a library, so it supports one Python version and does not test older ones.
 
+**Revised in B-47.** `pyproject.toml` holds the lower bounds: Python `>=3.15` and uv `>=0.14` (`required-version`, so an older uv stops with an error instead of rewriting the lock file in its own format). The exact Python, 3.15.3, is in `.python-version` for local work and CI and in the `Dockerfile` for the image. `uv.lock` cannot hold it: it records exact versions of packages, but only the range for Python. The two places have to be changed together, Dependabot only proposes the one in the `Dockerfile`.
+
 ## ADR-002: Postgres for everything, including KB search (B-01)
 
 **Context.** The KB needs search in German and English; the PRD's non-goals exclude a vector database.
