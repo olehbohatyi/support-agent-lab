@@ -198,6 +198,16 @@ def seed_demo() -> SeedResult:
 
 
 @transaction.atomic
+def set_demo_provider(provider: str) -> None:
+    """Point the active agent config of every demo tenant at one LLM provider."""
+    for tenant in Tenant.objects.filter(slug__in=DEMO_TENANTS):
+        # A model name belongs to its provider, so it goes back to the new provider's default.
+        AgentConfig.objects.for_tenant(tenant).filter(name="support", is_active=True).update(
+            provider=provider, model=""
+        )
+
+
+@transaction.atomic
 def seed_tenant(demo_slug: str, *, copy_slug: str = "", copy_name: str = "") -> Tenant:
     """Create or reset one demo tenant, or a separate copy of it under another slug (evals)."""
     name = _TENANTS[demo_slug][0]
