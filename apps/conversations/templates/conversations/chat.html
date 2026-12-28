@@ -44,7 +44,15 @@
   .bubble { width: fit-content; max-width: 85%; margin-bottom: 10px; padding: 8px 12px; border-radius: 10px;
             border: 1px solid var(--line); white-space: pre-wrap; overflow-wrap: anywhere; }
   .bubble.customer { margin-left: auto; background: var(--customer); border-color: transparent; }
-  .bubble.draft { border-style: dashed; border-color: var(--accent); }
+  .bubble.human_agent { border-color: var(--accent); }
+  .waiting { display: block; width: 100%; margin-bottom: 8px; text-align: left; background: var(--bg);
+             color: var(--text); border: 1px solid var(--line); }
+  [hidden] { display: none !important; }
+  #operator { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 14px 0;
+              border-top: 1px solid var(--line); }
+  #operator select { margin-right: auto; }
+  #operator button { background: none; color: var(--accent); border: 1px solid var(--accent); }
+  #operator:not([hidden]) + #composer { border-top: 0; }
   #composer { display: flex; gap: 8px; padding: 10px 14px; border-top: 1px solid var(--line); }
   #composer textarea { flex: 1; resize: none; }
   #notice { min-height: 1.45em; padding: 0 14px 8px; }
@@ -86,6 +94,7 @@
     </select>
   </label>
   <button form="setup" id="start">Start conversation</button>
+  <button form="setup" id="waiting" value="waiting">With a person</button>
 </header>
 <main>
   <section aria-labelledby="chat-title">
@@ -93,11 +102,18 @@
     <div id="messages" class="scroll" role="log">
       <p class="muted">Paste a tenant token, pick a customer of that tenant and start a conversation.</p>
     </div>
+    <div id="operator" hidden>
+      <select id="author" aria-label="Write as">
+        <option value="reply">As the operator</option>
+        <option value="messages">As the customer</option>
+      </select>
+      <button id="suggest" type="button">Draft a reply</button>
+      <button id="give-back" type="button">Give back to agent</button>
+    </div>
     <form id="composer">
-      <textarea id="text" rows="2" maxlength="4000" required disabled aria-label="Message"
+      <textarea id="text" rows="3" maxlength="4000" required disabled aria-label="Message"
                 placeholder="Mein Zähler zeigt heute 4711 kWh."></textarea>
       <button id="send" disabled>Send</button>
-      <button id="suggest" type="button" hidden>Draft a reply</button>
     </form>
     <div id="notice" class="small muted" role="status"></div>
   </section>
@@ -153,16 +169,16 @@ const STATUS = {
 };
 
 function setBusy(busy) {
-  const closed = !conversation || conversation.status === "handed_off";
-  $("text").disabled = $("send").disabled = busy || closed;
-  $("start").disabled = $("suggest").disabled = busy;
-  // After a hand-off the reader of this page is the operator: offer a draft instead of a message.
-  $("suggest").hidden = !closed || !conversation;
-  $("send").hidden = !$("suggest").hidden;
+  $("text").disabled = $("send").disabled = busy || !conversation;
+  for (const id of ["start", "waiting", "suggest", "give-back", "author"]) $(id).disabled = busy;
+  // After a hand-off this page plays both sides: the operator and the customer.
+  $("operator").hidden = !withPerson();
 }
 
+const withPerson = () => conversation !== null && conversation.status === "handed_off";
+
 function bubble(role, content) {
-  return el("div", "bubble " + role, content);
+  return el("div", "bubble " + role, role === "human_agent" ? el("div", "muted small", "Operator") : null, content);
 }
 
 const seconds = (ms) => (ms / 1000).toFixed(1) + " s";
@@ -235,16 +251,53 @@ function show(data) {
   if ($("trace").lastElementChild) $("trace").lastElementChild.scrollIntoView({ block: "nearest" });
 }
 
+async function showWaiting() {
+  const { conversations } = await api("GET", "/waiting");
+  conversation = null;
+  $("status").textContent = "with a person: " + conversations.length;
+  $("totals").textContent = "";
+  $("trace").replaceChildren(el("p", "muted", "Open a conversation to see its runs."));
+  $("messages").replaceChildren(...conversations.map((c) => {
+    const since = c.waiting_since
+      ? "waiting since " + new Date(c.waiting_since).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })
+      : "answered";
+    const button = el("button", "waiting",
+      el("div", "", "#" + c.id + " " + (c.customer_number || "unknown customer") + ", " + c.handoff_reason),
+      el("div", "muted small", since), el("div", "small", c.handoff_summary));
+    button.type = "button";
+    button.addEventListener("click", () => act(async () => show(await api("GET", "/" + c.id))));
+    return button;
+  }));
+  if (!conversations.length) $("messages").replaceChildren(el("p", "muted", "No conversation is with a person."));
+}
+
+// One action at a time: buttons are off while it runs, an error goes under the input field.
+async function act(action, during = "") {
+  setBusy(true);
+  notice(during);
+  try {
+    notice(await action() || "");
+  } catch (error) {
+    notice(error.message, true);
+  }
+  setBusy(false);
+}
+
 $("setup").addEventListener("submit", async (event) => {
   event.preventDefault();
   const previous = token;
   token = $("token").value.trim();
   setBusy(true);
   try {
-    const started = await api("POST", "", { customer_number: $("customer").value || null });
     pending = null;
-    show({ ...started, messages: [], runs: [] });
-    notice("Conversation started.");
+    if (event.submitter?.value === "waiting") {
+      await showWaiting();
+      notice("");
+    } else {
+      const started = await api("POST", "", { customer_number: $("customer").value || null });
+      show({ ...started, messages: [], runs: [] });
+      notice("Conversation started.");
+    }
   } catch (error) {
     token = previous; // the open conversation, if any, still works
     notice(error.message, true);
@@ -257,20 +310,23 @@ $("composer").addEventListener("submit", async (event) => {
   event.preventDefault();
   const text = $("text").value.trim();
   if (!text || !conversation) return;
-  if (!pending || pending.text !== text) pending = { text, id: crypto.randomUUID() };
-  const mine = bubble("customer", text);
+  // Without a person in the conversation only the customer writes here.
+  const target = withPerson() ? $("author").value : "messages";
+  if (!pending || pending.text !== text || pending.target !== target) {
+    pending = { text, target, id: crypto.randomUUID() };
+  }
+  const mine = bubble(target === "reply" ? "human_agent" : "customer", text);
   $("messages").append(mine);
   $("messages").scrollTop = $("messages").scrollHeight;
   setBusy(true);
-  notice("The agent is working...");
+  notice(withPerson() ? "Sending..." : "The agent is working...");
   const path = "/" + conversation.id;
   try {
-    await api("POST", path + "/messages", { content: text }, { "X-Request-ID": pending.id });
+    await api("POST", path + "/" + target, { content: text }, { "X-Request-ID": pending.id });
     pending = null;
     $("text").value = "";
     show(await api("GET", path));
-    notice(conversation.status === "handed_off"
-      ? "A person takes over from here. Ask for a draft reply, or start a new conversation." : "");
+    notice(withPerson() ? "A person has this conversation. The agent does not answer until it is given back." : "");
   } catch (error) {
     if (pending) mine.remove(); // not delivered: the text is still in the input field
     notice(error.message, true);
@@ -279,22 +335,18 @@ $("composer").addEventListener("submit", async (event) => {
   $("text").focus();
 });
 
-$("suggest").addEventListener("click", async () => {
-  setBusy(true);
-  notice("Writing a draft...");
-  try {
-    const d = await api("POST", "/" + conversation.id + "/suggest");
-    document.querySelector(".draft")?.remove();
-    const facts = ["Draft for the operator, not sent", d.model, d.total_tokens + " tokens", seconds(d.latency_ms)];
-    const node = el("div", "bubble draft", el("div", "muted small", facts.join(" · ")), d.draft);
-    $("messages").append(node);
-    node.scrollIntoView({ block: "nearest" });
-    notice("");
-  } catch (error) {
-    notice(error.message, true);
-  }
-  setBusy(false);
-});
+$("suggest").addEventListener("click", () => act(async () => {
+  const d = await api("POST", "/" + conversation.id + "/suggest");
+  $("author").value = "reply";
+  $("text").value = d.draft;
+  return ["Draft, not sent: check and edit it", d.model, d.total_tokens + " tokens", seconds(d.latency_ms)].join(" · ");
+}, "Writing a draft..."));
+
+$("give-back").addEventListener("click", () => act(async () => {
+  await api("POST", "/" + conversation.id + "/give-back");
+  show(await api("GET", "/" + conversation.id));
+  return "The agent answers the next customer message.";
+}));
 
 $("text").addEventListener("keydown", (event) => {
   if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {

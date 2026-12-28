@@ -28,7 +28,8 @@ def test_the_page_offers_every_demo_customer_and_holds_no_token(
 
     html = client.get("/chat/").content.decode()
 
-    offered = set(re.findall(r'<option value="([^"]+)">', html))
+    customers = html[html.index('<select id="customer"') :]
+    offered = set(re.findall(r'<option value="([^"]+)">', customers[: customers.index("</select>")]))
     assert offered == {
         c.customer_number for t in Tenant.objects.all() for c in Customer.objects.for_tenant(t)
     }
