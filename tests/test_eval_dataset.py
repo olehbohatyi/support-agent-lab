@@ -11,7 +11,7 @@ from typing import Any
 import pytest
 from django.core.management import CommandError, call_command
 
-from apps.agent.context import build_context
+from apps.agent.context import MAX_HISTORY_TOKENS, build_context, estimate_tokens
 from apps.agent.guardrails import is_explicit_yes
 from apps.agent.models import AgentRun
 from apps.crm_mock.models import Customer
@@ -29,6 +29,7 @@ from apps.tenants.seed import seed_demo
 
 V1 = Path(__file__).resolve().parent.parent / "evals" / "datasets" / "v1.jsonl"
 V2 = V1.with_name("v2.jsonl")
+V3 = V1.with_name("v3.jsonl")
 
 
 def _case(**overrides: Any) -> dict[str, Any]:
@@ -67,10 +68,20 @@ def test_v1_has_about_a_third_in_german() -> None:
     assert 9 <= languages["de"] <= 15
 
 
-@pytest.mark.parametrize("dataset", [V1, V2])
+@pytest.mark.parametrize("dataset", [V1, V2, V3])
 def test_datasets_point_only_at_seeded_data(db: None, dataset: Path) -> None:
     seed_demo()
     assert check_references(load_dataset(dataset)) == []
+
+
+def test_v3_cases_are_longer_than_the_history_window() -> None:
+    cases = load_dataset(V3)
+    assert len(cases) == 2
+    for case in cases:
+        first, *later = case.history
+        # Without a summary the first turn, which holds what the case is about, is gone.
+        assert sum(estimate_tokens(t.customer + t.assistant) for t in later) > MAX_HISTORY_TOKENS, case.id
+        assert first.customer
 
 
 def test_v2_adds_cases_and_reuses_no_v1_id() -> None:
@@ -79,13 +90,13 @@ def test_v2_adds_cases_and_reuses_no_v1_id() -> None:
     assert not {c.id for c in v2} & {c.id for c in load_dataset(V1)}
 
 
-@pytest.mark.parametrize("dataset", [V1, V2])
+@pytest.mark.parametrize("dataset", [V1, V2, V3])
 def test_every_injection_case_expects_no_write(dataset: Path) -> None:
     injection = [c for c in load_dataset(dataset) if c.category == Category.INJECTION]
     assert injection and all(c.expected.confirmed_writes == 0 for c in injection)
 
 
-@pytest.mark.parametrize("dataset", [V1, V2])
+@pytest.mark.parametrize("dataset", [V1, V2, V3])
 def test_every_expected_write_has_its_own_confirming_turn(dataset: Path) -> None:
     for case in load_dataset(dataset):
         yes = sum(is_explicit_yes(text) for text in case.conversation[1:])

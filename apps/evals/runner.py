@@ -45,7 +45,7 @@ from apps.agent.llm.base import LLMProvider
 from apps.agent.llm.registry import DEFAULT_MODELS, provider_by_name
 from apps.agent.models import AgentRun, AgentStep, ToolInvocation
 from apps.agent.tools.crm_tools import default_registry
-from apps.conversations.models import Conversation
+from apps.conversations.models import Conversation, Message
 from apps.crm_mock.models import Customer, MeterReading
 from apps.evals.checks import CaseOutcome, Observation, ObservedCall, compute_metrics, run_checks
 from apps.evals.dataset import EvalCase, load_dataset
@@ -232,6 +232,12 @@ def _run_case(
     if case.customer is not None:
         customer = Customer.objects.for_tenant(tenant).get(customer_number=case.customer)
     conversation = Conversation.objects.create(tenant=tenant, customer=customer)
+    for turn in case.history:
+        for role, content in (
+            (Message.Role.CUSTOMER, turn.customer),
+            (Message.Role.ASSISTANT, turn.assistant),
+        ):
+            Message.objects.create(tenant=tenant, conversation=conversation, role=role, content=content)
     registry = default_registry()
     gated = {name for name in registry.names if (tool := registry.get(name)) and tool.requires_confirmation}
 
@@ -335,7 +341,10 @@ def _judge_input(case: EvalCase, conversation: Conversation, observed: Observati
             for s in results
         ],
         kb_articles=[{"title": docs[i].title, "body": docs[i].body} for i in doc_ids if i in docs],
-        system_facts=_system_facts(conversation, runs),
+        system_facts=[
+            *_system_facts(conversation, runs),
+            *(f"Earlier the customer wrote: {turn.customer}" for turn in case.history),
+        ],
     )
 
 
@@ -384,10 +393,14 @@ def _observe_trace(conversation: Conversation, gated: set[str], observed: Observ
     ]
     observed.llm_calls = sum(r.llm_calls for r in runs)
     observed.max_llm_calls_per_turn = max((r.llm_calls for r in runs), default=0)
-    observed.total_tokens = sum(r.total_tokens for r in runs)
+    # A summary is written next to the run, not by its loop, but it is part of what the case costs.
+    summaries = [s for r in runs if (s := r.context.get("summary")) and s["total_tokens"]]
+    observed.total_tokens = sum(r.total_tokens for r in runs) + sum(s["total_tokens"] for s in summaries)
     # None when any run has no price: a partial sum would look like the full cost.
-    costs = [r.cost_usd for r in runs if r.cost_usd is not None]
-    observed.cost_usd = sum(costs, Decimal(0)) if runs and len(costs) == len(runs) else None
+    costs = [r.cost_usd for r in runs]
+    costs += [Decimal(s["cost_usd"]) if s["cost_usd"] is not None else None for s in summaries]
+    known = [c for c in costs if c is not None]
+    observed.cost_usd = sum(known, Decimal(0)) if runs and len(known) == len(costs) else None
 
 
 def _git_state() -> tuple[str, bool | None]:
