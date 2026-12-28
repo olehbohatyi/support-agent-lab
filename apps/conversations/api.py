@@ -34,6 +34,7 @@ from apps.conversations.schemas import (
     RunOut,
     StartErrorOut,
     StepOut,
+    SummaryOut,
 )
 from apps.tenants.models import Tenant
 
@@ -86,6 +87,7 @@ def _run_out(run: AgentRun) -> RunOut:
         started_at=run.started_at,
         kb_articles=_kb_articles(run),
         confirmation=run.context.get("confirmation"),
+        summary=SummaryOut(**run.context["summary"]) if run.context.get("summary") else None,
         steps=[
             StepOut(index=s.index, kind=s.kind, latency_ms=s.latency_ms, payload=s.payload)
             for s in run.steps.all()  # prefetched

@@ -26,6 +26,7 @@ from apps.agent.llm.retry import RetryPolicy
 from apps.agent.loop import AgentLoop, RunLimits
 from apps.agent.models import AgentRun, AgentStep, ToolInvocation
 from apps.agent.service import CLAIM_STALE_AFTER
+from apps.agent.summary import SUMMARY_TIMEOUT_S
 from apps.agent.tools.crm_tools import default_registry
 from apps.agent.tools.registry import Tool, ToolArgs, ToolContext
 from apps.agent.trace import RunTracer, reconstruct_messages
@@ -278,7 +279,8 @@ def test_a_late_final_answer_is_still_returned(ctx: ToolContext) -> None:
 def test_a_run_ends_before_its_claim_goes_stale() -> None:
     """Otherwise a second message could start while the first run is still working."""
     longest_run_s = RunLimits().max_seconds + RetryPolicy().total_budget_s  # the last call may overshoot
-    assert longest_run_s + 30 < CLAIM_STALE_AFTER.total_seconds()  # 30 s for tools and the database
+    longest_run_s += SUMMARY_TIMEOUT_S  # one attempt before the loop starts
+    assert longest_run_s + 30 <= CLAIM_STALE_AFTER.total_seconds()  # 30 s for tools and the database
     # An attempt starts only if its timeout fits into the retry budget, so the first one must fit too.
     assert CompletionConfig(model="m").timeout_s <= RetryPolicy().total_budget_s
 

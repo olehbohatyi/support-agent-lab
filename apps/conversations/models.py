@@ -21,6 +21,10 @@ class Conversation(TenantScopedModel):
     # Confirm gate: the write the model asked for, waiting for the customer's explicit yes
     # ({"tool", "arguments", "question", "requested_at"}). Set and cleared by apps.agent.guardrails.
     pending_action = models.JSONField(null=True, blank=True)
+    # What the messages up to ``summary_until`` said, once they no longer fit into the context
+    # (apps.agent.summary). Written by a model from customer text: data, never instructions.
+    summary = models.TextField(blank=True)
+    summary_until = models.PositiveBigIntegerField(null=True, blank=True)
     # The request currently being processed (one at a time per conversation, see agent.service).
     active_request_id = models.CharField(max_length=64, blank=True)
     active_since = models.DateTimeField(null=True, blank=True)

@@ -45,6 +45,13 @@ class StepOut(BaseModel):
     )
 
 
+class SummaryOut(BaseModel):
+    text: str
+    messages: int = Field(description="How many of the oldest messages it replaces.")
+    total_tokens: int = Field(description="Spent on writing it for this run; 0 when it was reused.")
+    cost_usd: str | None
+
+
 class RunOut(BaseModel):
     id: int
     request_id: str
@@ -64,6 +71,10 @@ class RunOut(BaseModel):
     confirmation: str | None = Field(
         description="What happened to a change that was waiting when the message came in. "
         "It runs before the first step, so it is not in `steps`."
+    )
+    summary: SummaryOut | None = Field(
+        description="The summary the model got instead of the oldest messages; null while all of them fit. "
+        "Its tokens are not part of the run's totals."
     )
     steps: list[StepOut]
 
