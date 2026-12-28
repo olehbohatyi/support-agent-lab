@@ -2,7 +2,7 @@
 
 One customer message = one agent run:
 1. under a lock on the conversation: replay a finished request with the same client id, refuse
-   if the conversation is with a human or busy with another message, else claim it;
+   if the conversation is with a person (apps.agent.handover) or busy with another message, else claim it;
 2. build the history from stored messages (a summary of the old ones, if they no longer fit) plus the
    new one and run the loop;
 3. pick the reply (the model's answer, or a fixed fallback when the run stopped without one);
@@ -32,7 +32,7 @@ from apps.agent.language import Language, reply_language
 from apps.agent.llm.base import LLMMessage
 from apps.agent.loop import AgentLoop
 from apps.agent.models import AgentRun
-from apps.agent.summary import recall
+from apps.agent.summary import COLLEAGUE_NOTE, recall
 from apps.agent.tools.registry import ToolContext
 from apps.conversations.models import Conversation, Message
 from apps.crm_mock.models import Customer
@@ -71,13 +71,14 @@ class ErrorCode(StrEnum):
     """Part of the API contract: channels react to these."""
 
     UNKNOWN_CUSTOMER = "unknown_customer"
-    CONVERSATION_NOT_OPEN = "conversation_not_open"
     REQUEST_IN_PROGRESS = "request_in_progress"
     AGENT_NOT_CONFIGURED = "agent_not_configured"
     CONVERSATION_BUSY = "conversation_busy"
     REQUEST_ID_REUSED = "request_id_reused"
     NOTHING_TO_ANSWER = "nothing_to_answer"
     DRAFT_FAILED = "draft_failed"
+    NOT_HANDED_OFF = "not_handed_off"
+    CUSTOMER_WAITING = "customer_waiting"
 
 
 class ChatError(Exception):
@@ -88,8 +89,8 @@ class UnknownCustomerError(ChatError):
     code = ErrorCode.UNKNOWN_CUSTOMER
 
 
-class ConversationNotOpenError(ChatError):
-    code = ErrorCode.CONVERSATION_NOT_OPEN
+class WithPersonError(Exception):
+    """A person has the conversation: the message is for them, not for the agent (apps.agent.handover)."""
 
 
 class DuplicateRequestInProgressError(ChatError):
@@ -186,7 +187,7 @@ def post_customer_message(
         ctx = ToolContext(tenant=tenant, conversation=conversation, customer=customer, language=language)
         loop = make_loop(config)
         memory = recall(tenant, conversation, config, stored, text, request_id=request_id)
-        notes = []
+        notes = [COLLEAGUE_NOTE] if any(m.role == Message.Role.HUMAN_AGENT for m in stored) else []
         # Only the customer's own message can confirm a pending change, never the model.
         outcome = resolve_pending_action(conversation, text, ctx, loop.registry, config)
         if outcome is not None:
@@ -214,7 +215,10 @@ def post_customer_message(
         with transaction.atomic():
             conversation.refresh_from_db(fields=["status", "handoff_reason", "handoff_summary"])
             if stop in _HAND_OFF_ON and conversation.status != Conversation.Status.HANDED_OFF:
-                _hand_off(conversation, reason=_HAND_OFF_ON[stop], stop=stop)
+                conversation.hand_off(
+                    reason=_HAND_OFF_ON[stop],
+                    summary=f"The agent stopped without finishing ({stop}). See the run trace.",
+                )
             _finish(tenant, conversation, run, text, reply)
     finally:
         _release(tenant, conversation, request_id)
@@ -253,10 +257,16 @@ def _claim(
                     raise RequestIdReusedError("This X-Request-ID was already used for another message.")
                 return ChatReply(locked, previous, previous.reply, previous.stop_reason, replayed=True)
 
+            # A retry of a message that was left for a person, also after the agent is back.
+            for_person = Message.objects.for_tenant(tenant).filter(
+                conversation=locked, role=Message.Role.CUSTOMER, request_id=client_request_id
+            )
+            if for_person.exists():
+                raise WithPersonError
         if locked.handed_off:
-            raise ConversationNotOpenError(f"The conversation is {locked.status}.")
+            raise WithPersonError
         now = timezone.now()
-        if locked.active_request_id and locked.active_since and now - locked.active_since < CLAIM_STALE_AFTER:
+        if being_processed(locked):
             if locked.active_request_id == client_request_id:
                 raise DuplicateRequestInProgressError("This request is still being processed.")
             raise ConversationBusyError("Another message of this conversation is still being processed.")
@@ -272,6 +282,11 @@ def _claim(
         locked.save(update_fields=["active_request_id", "active_since"])
     conversation.status = locked.status
     return None
+
+
+def being_processed(conversation: Conversation) -> bool:
+    since = conversation.active_since
+    return bool(conversation.active_request_id and since and timezone.now() - since < CLAIM_STALE_AFTER)
 
 
 def _release(tenant: Tenant, conversation: Conversation, request_id: str) -> None:
@@ -291,12 +306,9 @@ def _rule_hand_off_run(
     request_id: str,
 ) -> AgentRun:
     """Hand off by rule and record it as a run with no model calls, so the trace shows why."""
-    conversation.pending_action = None  # a pending change is dropped when a person takes over
-    conversation.status = Conversation.Status.HANDED_OFF
-    conversation.handoff_reason = rule.reason
-    conversation.handoff_summary = f"Hand-off rule '{rule.reason}' matched (keyword '{rule.keyword}')."
-    conversation.save(
-        update_fields=["pending_action", "status", "handoff_reason", "handoff_summary", "updated_at"]
+    conversation.hand_off(
+        reason=rule.reason,
+        summary=f"Hand-off rule '{rule.reason}' matched (keyword '{rule.keyword}').",
     )
     return AgentRun.objects.create(
         tenant=tenant,
@@ -314,10 +326,3 @@ def _rule_hand_off_run(
         cost_usd=Decimal(0),
         finished_at=timezone.now(),
     )
-
-
-def _hand_off(conversation: Conversation, *, reason: str, stop: str) -> None:
-    conversation.status = Conversation.Status.HANDED_OFF
-    conversation.handoff_reason = reason
-    conversation.handoff_summary = f"The agent stopped without finishing ({stop}). See the run trace."
-    conversation.save(update_fields=["status", "handoff_reason", "handoff_summary", "updated_at"])

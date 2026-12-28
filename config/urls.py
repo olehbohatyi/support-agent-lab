@@ -4,7 +4,15 @@ from django.http import HttpRequest, JsonResponse
 from django.urls import path
 from django.views.decorators.http import require_GET
 
-from apps.conversations.api import ConversationDetailView, ConversationsView, MessagesView, SuggestView
+from apps.conversations.api import (
+    ConversationDetailView,
+    ConversationsView,
+    GiveBackView,
+    MessagesView,
+    OperatorReplyView,
+    SuggestView,
+    WaitingView,
+)
 from apps.conversations.chat_page import chat_page
 from config.api_docs import schema_view, swagger_view
 
@@ -31,6 +39,7 @@ urlpatterns = [
     path("api/schema/", schema_view, name="api-schema"),
     path("api/docs/", swagger_view, name="api-docs"),
     path("api/v1/conversations", ConversationsView.as_view(), name="conversations"),
+    path("api/v1/conversations/waiting", WaitingView.as_view(), name="conversations-waiting"),
     path("api/v1/conversations/<int:conversation_id>", ConversationDetailView.as_view(), name="conversation"),
     path(
         "api/v1/conversations/<int:conversation_id>/messages",
@@ -41,5 +50,15 @@ urlpatterns = [
         "api/v1/conversations/<int:conversation_id>/suggest",
         SuggestView.as_view(),
         name="conversation-suggest",
+    ),
+    path(
+        "api/v1/conversations/<int:conversation_id>/reply",
+        OperatorReplyView.as_view(),
+        name="conversation-reply",
+    ),
+    path(
+        "api/v1/conversations/<int:conversation_id>/give-back",
+        GiveBackView.as_view(),
+        name="conversation-give-back",
     ),
 ]

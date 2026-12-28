@@ -254,7 +254,7 @@ class AgentLoop:
             for call in response.tool_calls:
                 self._run_tool(call, ctx, state)
             if state.failed_tool_streak >= MAX_FAILED_TOOL_STREAK:
-                self._hand_off(ctx, reason="no_progress", summary="Two tool calls in a row failed.")
+                ctx.conversation.hand_off(reason="no_progress", summary="Two tool calls in a row failed.")
                 # Not the model's "let me try again": the service sends the fixed hand-off text.
                 return _Outcome(Stop.HANDOFF, reply="")
 
@@ -315,17 +315,7 @@ class AgentLoop:
 
     def _hand_off_after_refusal(self, ctx: ToolContext, response: LLMResponse) -> None:
         category = f" (category: {response.refusal_category})" if response.refusal_category else ""
-        self._hand_off(ctx, reason="refusal", summary=f"The model declined to continue{category}.")
-
-    def _hand_off(self, ctx: ToolContext, *, reason: str, summary: str) -> None:
-        conversation = ctx.conversation
-        conversation.pending_action = None  # a person takes over; nothing waits for a yes any more
-        conversation.status = Conversation.Status.HANDED_OFF
-        conversation.handoff_reason = reason
-        conversation.handoff_summary = summary
-        conversation.save(
-            update_fields=["pending_action", "status", "handoff_reason", "handoff_summary", "updated_at"]
-        )
+        ctx.conversation.hand_off(reason="refusal", summary=f"The model declined to continue{category}.")
 
     # --- bookkeeping -------------------------------------------------------------------------
 

@@ -210,15 +210,6 @@ def test_a_run_that_gives_up_hands_off_with_a_fallback_reply(
     assert conversation.handoff_reason == "agent_limit"
 
 
-def test_a_handed_off_conversation_refuses_new_messages(api: Api) -> None:
-    conversation_id = _start(api.alpha, api.alpha_customer)
-    Conversation.objects.filter(pk=conversation_id).update(status=Conversation.Status.HANDED_OFF)
-
-    response = _say(api.alpha, conversation_id, "Hallo?")
-    assert response.status_code == 409
-    assert response.json()["error"] == "conversation_not_open"
-
-
 def test_empty_message_is_400(api: Api) -> None:
     conversation_id = _start(api.alpha, api.alpha_customer)
     assert _say(api.alpha, conversation_id, "   ").status_code == 400
