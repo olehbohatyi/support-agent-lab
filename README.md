@@ -172,6 +172,8 @@ reason to try a smaller model, not a proof. [Report](evals/reports/2026-12-29-cl
   up. The German texts were checked by a model, not by a native speaker.
 - **The LLM judge is only a second opinion.** On 10 replies rated by one person it reached the same pass or fail
   in 7 ([report](evals/calibration/2026-12-28-claude-opus-5-6-judge-v2.md)). That is too few to correct its scores.
+- **The direct Anthropic API provider has never made a live call.** It is covered by tests with a stubbed client. Every
+  run on a real model here went through the local `claude` CLI.
 - **The PII scrubber has not seen a real export**, and it misses addresses and unknown names.
 - **Synchronous and simple on purpose:** no streaming, no async views, no task queue, no vector database, no
   agent framework. Each is a deliberate cut, explained in [docs/DECISIONS.md](docs/DECISIONS.md)
