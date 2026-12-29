@@ -3,7 +3,7 @@
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), the versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [1.0.0] - 2026-12-28
+## [1.0.0] - 2026-12-29
 
 First stable version: everything planned for it works and is covered by tests. "Stable" means finished as a
 personal project, not ready for production; see the [limits](README.md#limits).
