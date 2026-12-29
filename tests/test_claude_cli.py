@@ -98,6 +98,8 @@ def test_tools_are_described_and_tool_calls_are_parsed(monkeypatch: pytest.Monke
     assert response.usage.total_tokens == 125
     assert "You help customers." in stub.option("--system-prompt")
     assert "Look up an invoice." in stub.option("--system-prompt")
+    # Without this Haiku calls our tools directly, fails, and tells the customer that the lookup is broken.
+    assert "only tool you can call yourself is StructuredOutput" in stub.option("--system-prompt")
     schema = json.loads(stub.option("--json-schema"))
     assert schema["properties"]["tool_calls"]["items"]["properties"]["name"]["enum"] == [TOOL.name]
 

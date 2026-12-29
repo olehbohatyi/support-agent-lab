@@ -154,6 +154,18 @@ separate the two prompts.
 **Long chats:** the summary of old messages does make a difference. A meter reading given at the start of a long
 dialogue was used correctly in 3 of 3 attempts with it and in 0 of 3 without it. How the evals work: [docs/EVALS.md](docs/EVALS.md).
 
+**A smaller model passes the same checks for much less money.** All 47 cases, 3 attempts each, prompt v2:
+
+| | Opus 5.6 | Sonnet 5.6 | Haiku 5.5 |
+|---|---:|---:|---:|
+| Attempts passed | 141/141 | 140/141 | 140/141 |
+| Replies the judge passed | 141/141 | 139/141 | 136/141 |
+| Estimated cost per case | $0.0197 | $0.0108 | $0.0008 |
+
+Haiku first scored 128: our CLI adapter had confused it, and reading the traces showed that. Its remaining weak spot is
+mixing two languages in one reply. The cases are synthetic and mostly easy, and the judge is Opus itself, so this is a
+reason to try a smaller model, not a proof. [Report](evals/reports/2026-12-29-cli-opus-sonnet-haiku.md).
+
 ## Limits
 
 - **No real data and no production use.** Customers, invoices, the knowledge base and all eval cases are made

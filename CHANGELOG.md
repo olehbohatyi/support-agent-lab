@@ -37,6 +37,7 @@ personal project, not ready for production; see the [limits](README.md#limits).
 
 - 47 synthetic cases in three datasets, run through the same chat service as the API.
 - Checks in code, an LLM judge as a second opinion, repeated attempts, and a report that compares two runs.
+- The same cases on Opus, Sonnet and Haiku, with quality, cost and latency.
 - A write without confirmation fails the whole run.
 - PII scrubber for turning exported dialogues into new cases.
 
